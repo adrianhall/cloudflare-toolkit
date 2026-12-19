@@ -2,6 +2,7 @@
 
 ## Next release
 
+- ca760b6 (major): Removed `/errors`, `/problem-details`, `problemDetailsErrorHandler`, and `notFoundHandler` ([#215](https://github.com/adrianhall/cloudflare-toolkit/issues/215)). Use Hono's `HTTPException` for HTTP errors and install `hono-problem-details` directly if you need RFC 9457 responses, including its `notFound` recipe for unmatched routes. `NullError` and `InvalidShapeError` remain available from `/guards` and the root entry point.
 - f91c057 (major): Decoupled `@adrianhall/cloudflare-toolkit/guards`, `cloudflareAccess`, and `cloudflareAccessPlugin` from `/errors` and `/problem-details`. `NullError` and `InvalidShapeError` moved from `/errors` to `/guards` as plain `Error` subclasses (still re-exported from the root barrel), `cloudflareAccess` now throws Hono's `HTTPException(401)` so `app.onError()` handles and formats authentication errors consistently, and `cloudflareAccessPlugin` emits its `401`/`413` RFC 9457 `application/problem+json` responses directly.
 
 ## 2.8.0
