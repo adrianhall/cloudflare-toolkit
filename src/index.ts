@@ -7,7 +7,13 @@
  * `hono`/`vite`/Node-only runtime dependency and stays import-by-subpath-only. That exact set of
  * runtime exports is asserted by `test/package/index.test.ts`.
  */
-export { sqlCount, throwIfNull, valueOrDefault } from "./lib/guards/index.js";
+export {
+  InvalidShapeError,
+  NullError,
+  sqlCount,
+  throwIfNull,
+  valueOrDefault
+} from "./lib/guards/index.js";
 
 export {
   badRequest,
@@ -15,11 +21,9 @@ export {
   forbidden,
   gone,
   internalServerError,
-  InvalidShapeError,
   methodNotAllowed,
   notFound,
   notImplemented,
-  NullError,
   serviceUnavailable,
   unauthorized,
   unprocessableContent,

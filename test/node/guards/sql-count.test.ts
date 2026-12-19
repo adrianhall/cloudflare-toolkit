@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sqlCount } from "../../../src/lib/guards/index.js";
-import { InvalidShapeError, NullError } from "../../../src/lib/errors/index.js";
+import { InvalidShapeError, NullError, sqlCount } from "../../../src/lib/guards/index.js";
 
 describe("sqlCount", () => {
   it("returns the numeric count for a valid { count: number } row (default countProperty)", () => {

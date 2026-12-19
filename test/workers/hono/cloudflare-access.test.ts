@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
 import { cloudflareAccess } from "../../../src/lib/hono/cloudflare-access.js";
 import type { AuthVariables } from "../../../src/lib/hono/types.js";
@@ -67,10 +68,7 @@ describe("cloudflareAccess", () => {
       });
 
       expect(res.status).toBe(401);
-      expect(res.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
-      const body = await res.json<{ title: string; detail: string }>();
-      expect(body.title).toBe("Unauthorized");
-      expect(body.detail).toContain("Invalid or expired");
+      expect(await res.text()).toBe("Invalid or expired token");
     });
 
     it("rejects a forged token in the cookie when enableDevTokens is unset", async () => {
@@ -213,30 +211,45 @@ describe("cloudflareAccess", () => {
       const res = await fetchWithEnv(app, `${BASE}/api/test`);
 
       expect(res.status).toBe(401);
-      expect(res.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
-      const body = await res.json<{ title: string; detail: string }>();
-      expect(body.title).toBe("Unauthorized");
-      expect(body.detail).toContain("Authentication required");
+      expect(await res.text()).toBe("Authentication required");
     });
 
-    it("returns an RFC 9457 problem-details body for a 401, matching problemDetailsErrorHandler/notFoundHandler's shape", async () => {
-      const app = createApp();
-      const res = await fetchWithEnv(app, `${BASE}/api/test`);
-
-      expect(res.status).toBe(401);
-      expect(res.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
-      const body = await res.json<{
-        type: string;
-        status: number;
-        title: string;
-        detail: string;
-      }>();
-      expect(body).toStrictEqual({
-        type: "about:blank",
-        status: 401,
-        title: "Unauthorized",
-        detail: "Authentication required"
+    it("throws an HTTPException(401) that app.onError() can intercept and format", async () => {
+      const caught: HTTPException[] = [];
+      const app = new Hono<AccessEnv>();
+      app.onError((err, c) => {
+        if (err instanceof HTTPException) {
+          caught.push(err);
+          return c.json({ error: err.message, status: err.status }, err.status);
+        }
+        return c.text("unexpected", 500);
       });
+      app.use(cloudflareAccess());
+      app.get("/api/test", (c) => c.text("ok"));
+
+      const missingRes = await fetchWithEnv(app, `${BASE}/api/test`);
+      expect(missingRes.status).toBe(401);
+      expect(await missingRes.json()).toStrictEqual({
+        error: "Authentication required",
+        status: 401
+      });
+
+      const invalidRes = await fetchWithEnv(app, `${BASE}/api/test`, {
+        headers: { [JWT_HEADER]: "not.a.jwt" }
+      });
+      expect(invalidRes.status).toBe(401);
+      expect(await invalidRes.json()).toStrictEqual({
+        error: "Invalid or expired token",
+        status: 401
+      });
+
+      expect(caught).toHaveLength(2);
+      expect(caught[0]).toBeInstanceOf(HTTPException);
+      expect(caught[0]?.status).toBe(401);
+      expect(caught[0]?.message).toBe("Authentication required");
+      expect(caught[1]).toBeInstanceOf(HTTPException);
+      expect(caught[1]?.status).toBe(401);
+      expect(caught[1]?.message).toBe("Invalid or expired token");
     });
 
     it("returns 401 for a malformed JWT", async () => {
@@ -246,10 +259,7 @@ describe("cloudflareAccess", () => {
       });
 
       expect(res.status).toBe(401);
-      expect(res.headers.get("Content-Type")).toBe("application/problem+json; charset=utf-8");
-      const body = await res.json<{ title: string; detail: string }>();
-      expect(body.title).toBe("Unauthorized");
-      expect(body.detail).toContain("Invalid or expired");
+      expect(await res.text()).toBe("Invalid or expired token");
     });
 
     it("returns 401 when no team domain is configured and the token is not dev-signed", async () => {

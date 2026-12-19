@@ -1,6 +1,5 @@
 /**
- * @file Public entry point for the `errors` subpath: HTTP error generators, plus the
- * `NullError`/`InvalidShapeError` guard-failure types.
+ * @file Public entry point for the `errors` subpath: HTTP error generators.
  *
  * Depends only on `problem-details` — never the reverse.
  */
@@ -21,5 +20,3 @@ export {
   unsupportedMediaType
 } from "./generators.js";
 export type { HttpErrorInput } from "./generators.js";
-export { InvalidShapeError } from "./invalid-shape-error.js";
-export { NullError } from "./null-error.js";
