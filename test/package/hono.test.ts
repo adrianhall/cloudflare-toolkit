@@ -78,15 +78,28 @@ describe("hono smoke test against the built dist/", () => {
     expect(capture.records[0]?.message).toBe("hello from dist");
   });
 
-  it("cloudflareAccess blocks a request with no token by default (defaultAction: block)", async () => {
+  it("cloudflareAccess blocks a request with no token by throwing a plain-hono HTTPException (proves hono is external in dist/)", async () => {
     const app = new Hono();
+    let caught: unknown;
+    app.onError((err, c) => {
+      caught = err;
+      if (err instanceof HTTPException) {
+        return err.getResponse();
+      }
+      return c.text("unexpected", 500);
+    });
     app.use(hono.cloudflareAccess());
     app.get("/", (c) => c.json(c.get("Cloudflare_Access_Identity") ?? null));
 
-    // No JWT provided at all — defaultAction defaults to "block", so this is a 401, proving the
-    // middleware from dist/ is wired and enforcing auth, not silently passing every request.
+    // No JWT provided at all — defaultAction defaults to "block", so cloudflareAccess throws
+    // HTTPException(401). Checking `instanceof HTTPException` against the consumer's plain
+    // `hono/http-exception` import proves `hono` stays external in `dist/hono/index.js`.
     const res = await app.request("/");
     expect(res.status).toBe(401);
+    expect(await res.text()).toBe("Authentication required");
+    expect(caught).toBeInstanceOf(HTTPException);
+    expect((caught as HTTPException).status).toBe(401);
+    expect((caught as HTTPException).message).toBe("Authentication required");
   });
 
   it("cloudflareAccess bypasses a public path via policies without requiring a token", async () => {

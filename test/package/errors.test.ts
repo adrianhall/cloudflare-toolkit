@@ -24,15 +24,8 @@ describe("dist errors/index.js — exports", () => {
     expect(typeof errors[name as keyof typeof errors]).toBe("function");
   });
 
-  it("exports InvalidShapeError and NullError as classes", () => {
-    expect(typeof errors.InvalidShapeError).toBe("function");
-    expect(typeof errors.NullError).toBe("function");
-  });
-
   it("exports exactly the documented runtime symbols", () => {
-    expect(Object.keys(errors).sort()).toStrictEqual(
-      [...GENERATORS.map(([name]) => name), "InvalidShapeError", "NullError"].sort()
-    );
+    expect(Object.keys(errors).sort()).toStrictEqual(GENERATORS.map(([name]) => name).sort());
   });
 });
 
@@ -45,25 +38,5 @@ describe("error generators smoke test against the built dist/", () => {
     expect(error).toBeInstanceOf(ProblemDetailsError);
     expect(error.problemDetails.status).toBe(status);
     expect(error.problemDetails.detail).toBe("boom");
-  });
-});
-
-describe("NullError/InvalidShapeError — cross-subpath identity", () => {
-  // Both classes are `ProblemDetailsError` subclasses declared in a module that `./errors`
-  // depends on. tsdown's default ESM code-splitting extracts that shared code into one chunk that
-  // both the `./errors` and `./problem-details` built entries import,
-  // so a single `NullError`/`InvalidShapeError` thrown here must still satisfy `instanceof
-  // ProblemDetailsError` when `ProblemDetailsError` is imported from the *other* built entry
-  // point — proving the two entries were not each given their own duplicate copy of the class.
-  it("NullError is an instance of ProblemDetailsError imported from a different built entry", () => {
-    const error = new errors.NullError("unexpected null");
-    expect(error).toBeInstanceOf(ProblemDetailsError);
-    expect(error.problemDetails.status).toBe(500);
-  });
-
-  it("InvalidShapeError is an instance of ProblemDetailsError imported from a different built entry", () => {
-    const error = new errors.InvalidShapeError("unexpected shape");
-    expect(error).toBeInstanceOf(ProblemDetailsError);
-    expect(error.problemDetails.status).toBe(500);
   });
 });

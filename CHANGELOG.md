@@ -2,6 +2,8 @@
 
 ## Next release
 
+- f91c057 (major): Decoupled `@adrianhall/cloudflare-toolkit/guards`, `cloudflareAccess`, and `cloudflareAccessPlugin` from `/errors` and `/problem-details`. `NullError` and `InvalidShapeError` moved from `/errors` to `/guards` as plain `Error` subclasses (still re-exported from the root barrel), `cloudflareAccess` now throws Hono's `HTTPException(401)` so `app.onError()` handles and formats authentication errors consistently, and `cloudflareAccessPlugin` emits its `401`/`413` RFC 9457 `application/problem+json` responses directly.
+
 ## 2.8.0
 
 - 3616997 (minor): `problemDetailsErrorHandler` now logs unexpected errors instead of silently discarding them. Any error that is not a `ProblemDetailsError` or Hono `HTTPException` (including one converted via `mapError`) is logged at `error` level as `unhandled_request_error` with `path`, `method`, `errorName`, `errorMessage`, `stack`, and `cause`, using the new `logger` option or else the request-scoped `LOGGER` set by `cloudflareLogger()`. The stack is always logged; `includeStack` still governs only the client response. Nothing is logged when no logger is available, and a throwing logger never changes the response.

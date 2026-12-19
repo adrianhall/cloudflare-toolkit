@@ -2,9 +2,10 @@
  * @file Testable defensive guards — `throwIfNull`, `valueOrDefault`, `sqlCount` — that let call
  * sites replace inline, ad-hoc defensive branches with a single, individually-tested helper.
  *
- * Depends only on `errors` (for `NullError` and `InvalidShapeError`) — never the reverse.
+ * Self-contained and framework-agnostic — safe to import from any runtime.
  */
-import { InvalidShapeError, NullError } from "../errors/index.js";
+import { InvalidShapeError } from "./invalid-shape-error.js";
+import { NullError } from "./null-error.js";
 
 /**
  * Assert that `value` is neither `null` nor `undefined`. A genuine TypeScript assertion function:

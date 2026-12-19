@@ -1,6 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { throwIfNull } from "../../../src/lib/guards/index.js";
-import { NullError } from "../../../src/lib/errors/index.js";
+import { NullError, throwIfNull } from "../../../src/lib/guards/index.js";
 
 describe("throwIfNull", () => {
   it("throws a NullError when value is null", () => {

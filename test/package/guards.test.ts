@@ -14,9 +14,14 @@ describe("dist guards/index.js — exports", () => {
     expect(typeof guards.valueOrDefault).toBe("function");
   });
 
+  it("exports InvalidShapeError and NullError as classes", () => {
+    expect(typeof guards.InvalidShapeError).toBe("function");
+    expect(typeof guards.NullError).toBe("function");
+  });
+
   it("exports exactly the documented runtime symbols", () => {
     expect(Object.keys(guards).sort()).toStrictEqual(
-      ["sqlCount", "throwIfNull", "valueOrDefault"].sort()
+      ["InvalidShapeError", "NullError", "sqlCount", "throwIfNull", "valueOrDefault"].sort()
     );
   });
 });
@@ -27,13 +32,24 @@ describe("guards smoke test against the built dist/", () => {
     expect(guards.valueOrDefault("value", "fallback")).toBe("value");
   });
 
-  it("throwIfNull throws for null/undefined and narrows for defined values", () => {
-    expect(() => guards.throwIfNull(null, "boom")).toThrow();
-    expect(() => guards.throwIfNull(undefined, "boom")).toThrow();
+  it("throwIfNull throws NullError (plain Error subclass) for null/undefined and narrows for defined values", () => {
+    expect(() => guards.throwIfNull(null, "boom")).toThrow(guards.NullError);
+    expect(() => guards.throwIfNull(undefined, "boom")).toThrow(guards.NullError);
     expect(() => guards.throwIfNull("value", "boom")).not.toThrow();
+
+    const error = new guards.NullError("boom");
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("NullError");
+    expect(error.message).toBe("boom");
   });
 
-  it("sqlCount reads the count property off a D1-shaped row", () => {
+  it("sqlCount reads the count property off a D1-shaped row and throws InvalidShapeError on bad shape", () => {
     expect(guards.sqlCount({ count: 5 })).toBe(5);
+    expect(() => guards.sqlCount({ count: "5" })).toThrow(guards.InvalidShapeError);
+
+    const error = new guards.InvalidShapeError("bad shape");
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("InvalidShapeError");
+    expect(error.message).toBe("bad shape");
   });
 });

@@ -31,6 +31,8 @@ const EXPECTED_RUNTIME_EXPORTS = [
   // access config
   "defineAccessConfig",
   // guards
+  "InvalidShapeError",
+  "NullError",
   "sqlCount",
   "throwIfNull",
   "valueOrDefault",
@@ -47,8 +49,6 @@ const EXPECTED_RUNTIME_EXPORTS = [
   "internalServerError",
   "notImplemented",
   "serviceUnavailable",
-  "InvalidShapeError",
-  "NullError",
   // problem-details
   "ProblemDetailsError",
   "problemDetails",
@@ -115,12 +115,12 @@ describe("dist/index.js — cross-entry identity (chunk-splitting sanity check)"
     expect(root.sqlCount).toBe(guards.sqlCount);
     expect(root.throwIfNull).toBe(guards.throwIfNull);
     expect(root.valueOrDefault).toBe(guards.valueOrDefault);
+    expect(root.NullError).toBe(guards.NullError);
+    expect(root.InvalidShapeError).toBe(guards.InvalidShapeError);
   });
 
   it("errors re-exports are reference-identical to the ./errors entry", () => {
     expect(root.badRequest).toBe(errors.badRequest);
-    expect(root.NullError).toBe(errors.NullError);
-    expect(root.InvalidShapeError).toBe(errors.InvalidShapeError);
   });
 
   it("problem-details re-exports are reference-identical to the ./problem-details entry", () => {
@@ -133,14 +133,29 @@ describe("dist/index.js — cross-entry identity (chunk-splitting sanity check)"
     expect(root.createCaptureTransport).toBe(logging.createCaptureTransport);
   });
 
-  it("a NullError thrown via ./guards is instanceof the ProblemDetailsError from ./problem-details", () => {
+  it("a NullError thrown via ./guards is instanceof both ./guards and root NullError (plain Error, not ProblemDetailsError)", () => {
     let caught: unknown;
     try {
       guards.throwIfNull(null, "unexpectedly null");
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(errors.NullError);
-    expect(caught).toBeInstanceOf(problemDetails.ProblemDetailsError);
+    expect(caught).toBeInstanceOf(guards.NullError);
+    expect(caught).toBeInstanceOf(root.NullError);
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(problemDetails.ProblemDetailsError);
+  });
+
+  it("an InvalidShapeError thrown via ./guards is instanceof both ./guards and root InvalidShapeError (plain Error, not ProblemDetailsError)", () => {
+    let caught: unknown;
+    try {
+      guards.sqlCount({ count: "not-a-number" });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(guards.InvalidShapeError);
+    expect(caught).toBeInstanceOf(root.InvalidShapeError);
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(problemDetails.ProblemDetailsError);
   });
 });

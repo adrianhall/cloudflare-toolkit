@@ -14,12 +14,9 @@
  * without any duplicated verification logic (proved end-to-end in
  * `test/node/vite/handshake.test.ts`).
  *
- * Also depends on `../errors/generators.js` (`contentTooLarge`, `unauthorized`) and
- * `../problem-details/error.js` (`ProblemDetailsError`) so an oversized login-form POST body
- * (see `readFormBody`) and every `401` this plugin emits are standard
- * `application/problem+json` responses — the same shape every other error in this toolkit
- * produces, including the `401`s the Worker's own `cloudflareAccess` returns in production
- * (CODE-008, #203).
+ * Emits RFC 9457 `application/problem+json` responses directly onto Node's `ServerResponse` for
+ * `401 Unauthorized` (unauthenticated non-navigation requests and `/cdn-cgi/access/get-identity`)
+ * and `413 Content Too Large` (oversized login-form POST body in `readFormBody`, CODE-008, #203).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect, Plugin } from "vite";
@@ -35,8 +32,6 @@ import {
 } from "../auth-internal/jwt.js";
 import { matchPolicy } from "../auth-internal/policy.js";
 import type { PathPolicy } from "../auth-internal/types.js";
-import { contentTooLarge, unauthorized } from "../errors/generators.js";
-import { ProblemDetailsError } from "../problem-details/error.js";
 import { renderViteLoginPage, type DevLoginUser } from "./login-page.js";
 
 // ---------------------------------------------------------------------------
@@ -85,8 +80,8 @@ export interface CloudflareAccessPluginOptions {
    * of request type. An unauthenticated HTML navigation is redirected to the dev login form
    * (unless the matched policy sets `redirect: false`); every other unauthenticated request —
    * an RSC/`fetch`-shaped request, a POST, an `OPTIONS` preflight, or any `redirect: false`
-   * route — receives a `401` RFC 9457 `application/problem+json` response, the same shape
-   * `cloudflareAccess` returns in the Worker, since there is no browser to hand a login form to.
+   * route — receives a `401` RFC 9457 `application/problem+json` response, since there is no
+   * browser to hand a login form to.
    *
    * Because of this, a broad `authenticate: true` pattern also gates subresource requests that
    * Vite would otherwise serve (`/favicon.ico`, files copied from `public/`, `/.well-known/…`) —
@@ -250,7 +245,7 @@ export function createAccessDevMiddleware(
     if (redirectable && isNavigation(req)) {
       return redirectToLogin(res, loginPath, pathname);
     }
-    return sendProblemDetails(res, unauthorized({ detail: "Authentication required" }));
+    sendProblemDetails(res, 401, "Unauthorized", "Authentication required");
   }
 
   // -------------------------------------------------------------------------
@@ -267,8 +262,8 @@ export function createAccessDevMiddleware(
     try {
       body = await readFormBody(req);
     } catch (err) {
-      if (err instanceof ProblemDetailsError) {
-        await sendProblemDetails(res, err);
+      if (err instanceof BodyTooLargeError) {
+        sendProblemDetails(res, 413, "Content Too Large", err.message);
         return;
       }
       throw err;
@@ -311,7 +306,7 @@ export function createAccessDevMiddleware(
     const token = parseCookie(req.headers.cookie);
     const verified = token ? await verifyDevJwt(token, devSecret) : null;
     if (!verified) {
-      await sendProblemDetails(res, unauthorized({ detail: "Authentication required" }));
+      sendProblemDetails(res, 401, "Unauthorized", "Authentication required");
       return;
     }
     const display = users.find((u) => u.email === verified.email)?.name;
@@ -473,10 +468,21 @@ function headerValue(req: IncomingMessage, name: string): string | undefined {
 const MAX_FORM_BODY_BYTES = 64 * 1024;
 
 /**
+ * Local error thrown by {@link readFormBody} when the accumulated POST body exceeds
+ * {@link MAX_FORM_BODY_BYTES}, caught by `handleLoginSubmit` to emit a `413 Content Too Large`
+ * problem-details response.
+ */
+class BodyTooLargeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BodyTooLargeError";
+  }
+}
+
+/**
  * Read and parse an `application/x-www-form-urlencoded` request body, capped at
- * {@link MAX_FORM_BODY_BYTES}. Rejects with a `413 Content Too Large`
- * {@link ProblemDetailsError} (via `contentTooLarge`) once the cap is exceeded, after destroying
- * the underlying stream so no further data is buffered.
+ * {@link MAX_FORM_BODY_BYTES}. Rejects with a {@link BodyTooLargeError} once the cap is exceeded,
+ * after destroying the underlying stream so no further data is buffered.
  */
 function readFormBody(req: IncomingMessage): Promise<Record<string, string>> {
   return new Promise((resolve, reject) => {
@@ -487,9 +493,9 @@ function readFormBody(req: IncomingMessage): Promise<Record<string, string>> {
       if (receivedBytes > MAX_FORM_BODY_BYTES) {
         req.destroy();
         reject(
-          contentTooLarge({
-            detail: `The request body exceeded the maximum allowed size of ${MAX_FORM_BODY_BYTES} bytes.`
-          })
+          new BodyTooLargeError(
+            `The request body exceeded the maximum allowed size of ${MAX_FORM_BODY_BYTES} bytes.`
+          )
         );
         return;
       }
@@ -531,16 +537,19 @@ function redirectTo(res: ServerResponse, location: string): void {
 }
 
 /**
- * Write a {@link ProblemDetailsError}'s standalone `application/problem+json` {@link Response}
- * (`error.getResponse()`) onto a raw Node `ServerResponse`. This connect middleware has no Hono
- * `Context` to hand the error to, so the Web `Response` it produces is adapted by hand here
- * rather than reusing `problemDetailsErrorHandler` (`@adrianhall/cloudflare-toolkit/hono`).
+ * Write an RFC 9457 `application/problem+json` response directly onto a raw Node `ServerResponse`.
+ * This connect middleware runs in Node outside Hono (and `./vite` must not import `hono`), so the
+ * JSON payload is serialized directly here.
  */
-async function sendProblemDetails(res: ServerResponse, error: ProblemDetailsError): Promise<void> {
-  const response = error.getResponse();
-  res.statusCode = response.status;
-  response.headers.forEach((value, key) => res.setHeader(key, value));
-  res.end(await response.text());
+function sendProblemDetails(
+  res: ServerResponse,
+  status: number,
+  title: string,
+  detail: string
+): void {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/problem+json; charset=utf-8");
+  res.end(JSON.stringify({ type: "about:blank", status, title, detail }));
 }
 
 function redirectToLogin(res: ServerResponse, loginPath: string, pathname: string): void {

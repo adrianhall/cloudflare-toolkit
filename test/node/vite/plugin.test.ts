@@ -404,11 +404,13 @@ describe("login submit", () => {
 
     expect(result.nextCalled).toBe(false);
     expect(res.statusCode).toBe(413);
-    expect(res._headers["content-type"]).toContain("application/problem+json");
-    const problem = JSON.parse(res._body ?? "{}");
-    expect(problem.status).toBe(413);
-    expect(problem.title).toBe("Content Too Large");
-    expect(problem.detail).toContain("exceeded the maximum allowed size");
+    expect(res._headers["content-type"]).toBe("application/problem+json; charset=utf-8");
+    expect(JSON.parse(res._body ?? "{}")).toStrictEqual({
+      type: "about:blank",
+      status: 413,
+      title: "Content Too Large",
+      detail: "The request body exceeded the maximum allowed size of 65536 bytes."
+    });
   });
 });
 
@@ -601,8 +603,13 @@ describe("get-identity", () => {
     const res = makeRes();
     await invoke({}, req, res);
     expect(res.statusCode).toBe(401);
-    expect(res._headers["content-type"]).toContain("application/problem+json");
-    expect(JSON.parse(res._body!).detail).toBe("Authentication required");
+    expect(res._headers["content-type"]).toBe("application/problem+json; charset=utf-8");
+    expect(JSON.parse(res._body!)).toStrictEqual({
+      type: "about:blank",
+      status: 401,
+      title: "Unauthorized",
+      detail: "Authentication required"
+    });
   });
 });
 
@@ -684,11 +691,13 @@ describe("gating unauthenticated requests", () => {
     const result = await invoke({ policies }, req, res);
     expect(result.nextCalled).toBe(false);
     expect(res.statusCode).toBe(401);
-    expect(res._headers["content-type"]).toContain("application/problem+json");
-    const problem = JSON.parse(res._body!);
-    expect(problem.status).toBe(401);
-    expect(problem.title).toBe("Unauthorized");
-    expect(problem.detail).toBe("Authentication required");
+    expect(res._headers["content-type"]).toBe("application/problem+json; charset=utf-8");
+    expect(JSON.parse(res._body!)).toStrictEqual({
+      type: "about:blank",
+      status: 401,
+      title: "Unauthorized",
+      detail: "Authentication required"
+    });
   });
 
   it("returns 401 for a navigation to a redirect:false protected route", async () => {
