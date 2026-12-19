@@ -6,7 +6,7 @@ The Cloudflare Toolkit turns thrown errors and unmatched Hono routes into [RFC 9
 
 ## Wire error handling once
 
-Register [`problemDetailsErrorHandler()`](/reference/lib/hono/functions/problemDetailsErrorHandler.md) with `app.onError()` and [`notFoundHandler()`](/reference/lib/hono/functions/notFoundHandler.md) with `app.notFound()`:
+Register `problemDetailsErrorHandler()` with `app.onError()` and `notFoundHandler()` with `app.notFound()`:
 
 ```ts
 import { Hono } from "hono";
@@ -60,7 +60,7 @@ The `type` defaults to `"about:blank"`, and the `title` is derived from the stat
 
 ## Throw common HTTP errors
 
-We provide a set of generators that are used for common application-level status responses. Every generator accepts optional `detail`, `type`, `instance`, and `extensions` fields and returns a [`ProblemDetailsError`](/reference/index/classes/ProblemDetailsError.md) ready to throw.
+We provide a set of generators that are used for common application-level status responses. Every generator accepts optional `detail`, `type`, `instance`, and `extensions` fields and returns a `ProblemDetailsError` ready to throw.
 
 | Generator                      | Status |
 | ------------------------------ | ------ |
@@ -195,11 +195,11 @@ app.onError(
 Never enable this unconditionally in a deployed Worker. Stack traces can expose internal paths, implementation details, and sensitive data.
 
 See
-[`ProblemDetailsErrorHandlerOptions`](/reference/lib/hono/interfaces/ProblemDetailsErrorHandlerOptions.md) and [`NotFoundHandlerOptions`](/reference/lib/hono/interfaces/NotFoundHandlerOptions.md) for the complete option reference.
+`ProblemDetailsErrorHandlerOptions` and `NotFoundHandlerOptions` for the complete option reference.
 
 ## Define application-specific problem types
 
-The common generators intentionally cover only a focused set of HTTP statuses. Use [`problemDetails()`](/reference/index/functions/problemDetails.md) for a one-off status or problem type that does not have a generator:
+The common generators intentionally cover only a focused set of HTTP statuses. Use `problemDetails()` for a one-off status or problem type that does not have a generator:
 
 ```ts
 import { problemDetails } from "@adrianhall/cloudflare-toolkit/problem-details";
@@ -212,7 +212,7 @@ throw problemDetails({
 });
 ```
 
-If your API has a fixed catalog of problem types, define it once with [`createProblemTypeRegistry()`](/reference/index/functions/createProblemTypeRegistry.md). The registry keeps problem keys type-safe and avoids repeating each type, status, and title at every throw site:
+If your API has a fixed catalog of problem types, define it once with `createProblemTypeRegistry()`. The registry keeps problem keys type-safe and avoids repeating each type, status, and title at every throw site:
 
 ```ts
 import { createProblemTypeRegistry } from "@adrianhall/cloudflare-toolkit/problem-details";
@@ -234,7 +234,7 @@ The `/problem-details` entry point is Hono-free, so these primitives are safe to
 
 ## Return a response outside Hono
 
-When there is no Hono error handler, catch `ProblemDetailsError` at your own boundary and call [`getResponse()`](/reference/index/classes/ProblemDetailsError.md#getresponse):
+When there is no Hono error handler, catch `ProblemDetailsError` at your own boundary and call `getResponse()`:
 
 ```ts
 import { ProblemDetailsError } from "@adrianhall/cloudflare-toolkit/problem-details";

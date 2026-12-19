@@ -14,9 +14,9 @@
  * See `RELEASING.md` for the full release process this feeds into and `CONTRIBUTING.md` for why
  * ordinary PRs never carry this metadata.
  *
- * Not part of the published package — `package.json#files` is `["dist", "LICENSE",
- * "THIRD-PARTY-NOTICES.md"]`, so `scripts/` never ships — and not measured by the 100%-coverage
- * gate that applies to `src/**\/*.ts` (`vitest.config.ts`'s `coverage.include`). This is
+ * Not part of the published package — `package.json#files` is `["dist", "LICENSE"]`, so `scripts/`
+ * never ships — and not measured by the 100%-coverage gate that applies to `src/**\/*.ts`
+ * (`vitest.config.ts`'s `coverage.include`). This is
  * maintainer tooling, not a public API surface, so it is exercised by targeted tests
  * (`test/node/scripts/release.test.ts`) rather than held to that threshold.
  *

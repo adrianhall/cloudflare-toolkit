@@ -5,8 +5,6 @@
   "entryPoints": [
     "../src/index.ts",
     "../src/lib/guards/index.ts",
-    "../src/lib/errors/index.ts",
-    "../src/lib/problem-details/index.ts",
     "../src/lib/logging/index.ts",
     "../src/lib/hono/index.ts",
     "../src/lib/vite/index.ts",
@@ -67,8 +65,8 @@
   "githubPages": false,
   "intentionallyNotExported": ["src/lib/logging/internal/console.ts:ConsoleLike"],
   "externalSymbolLinkMappings": {
-    "@cloudflare/workers-types": {
-      "Response": "https://developers.cloudflare.com/workers/runtime-apis/response/"
+    "typescript": {
+      "Error": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error"
     }
   },
   "entryFileName": "index",

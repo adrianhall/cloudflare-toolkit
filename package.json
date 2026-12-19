@@ -10,7 +10,6 @@
     "hono",
     "vite",
     "typescript",
-    "problem-details",
     "logging",
     "cloudflare-access"
   ],
@@ -40,14 +39,6 @@
       "types": "./dist/guards/index.d.ts",
       "import": "./dist/guards/index.js"
     },
-    "./errors": {
-      "types": "./dist/errors/index.d.ts",
-      "import": "./dist/errors/index.js"
-    },
-    "./problem-details": {
-      "types": "./dist/problem-details/index.d.ts",
-      "import": "./dist/problem-details/index.js"
-    },
     "./logging": {
       "types": "./dist/logging/index.d.ts",
       "import": "./dist/logging/index.js"
@@ -75,8 +66,7 @@
   },
   "files": [
     "dist",
-    "LICENSE",
-    "THIRD-PARTY-NOTICES.md"
+    "LICENSE"
   ],
   "engines": {
     "node": ">=24",
