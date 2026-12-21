@@ -1,14 +1,14 @@
 ---
 name: cloudflare-toolkit
-description: Authoritative usage patterns and anti-patterns for @adrianhall/cloudflare-toolkit library APIs and generate-wrangler-types. Covers guards, RFC 9457 errors, structured logging, Hono middleware, Cloudflare Access local development, and testing helpers. Use for Hono Workers and toolkit APIs. For Terraform deployment orchestration and cleanup CLIs, load cloudflare-deploy-scripts and cloudflare-terraform-best-practices.
+description: Authoritative usage patterns and anti-patterns for @adrianhall/cloudflare-toolkit library APIs and generate-wrangler-types. Covers guards, structured logging, Hono middleware, Cloudflare Access local development, and testing helpers. Use for Hono Workers and toolkit APIs. For Terraform deployment orchestration and cleanup CLIs, load cloudflare-deploy-scripts and cloudflare-terraform-best-practices.
 ---
 
 # cloudflare-toolkit
 
 `@adrianhall/cloudflare-toolkit` is an npm-installable, ESM-only toolkit of utilities for
-building Cloudflare Workers, focused on Hono-based apps. Its core (`guards`, `errors`,
-`problem-details`, `logging`) is framework-agnostic and dependency-light; `hono` and `vite`
-support live behind their own subpaths so importing them is opt-in.
+building Cloudflare Workers, focused on Hono-based apps. Its core (`guards`, `logging`, and typed
+Access config) is framework-agnostic and dependency-light; `hono`, `vite`, and `testing` support
+live behind their own subpaths so importing them is opt-in.
 
 This skill documents the toolkit's **library API surface and type-generation CLI** — see
 ["Consult sibling skills first"](#consult-sibling-skills-first) below for platform-level
@@ -16,8 +16,6 @@ Cloudflare concerns.
 
 ## When to use this package
 
-- Throwing/handling HTTP errors as **RFC 9457 problem-details** responses from a Hono Worker —
-  use `/errors` + `/hono`'s `problemDetailsErrorHandler`/`notFoundHandler`.
 - Protecting Hono routes with **Cloudflare Access** JWT validation, including a safe local-dev
   bypass — use `/hono`'s `cloudflareAccess` paired with `/vite`'s `cloudflareAccessPlugin`.
 - **Structured logging** across a Worker, Node script, or browser app, including
@@ -58,14 +56,12 @@ The package is npm-native: CI builds `dist/` fresh before every publish, so a pl
 ## Import rules
 
 ```ts
-// Framework-agnostic core — safe in a Worker, Node, or browser. Re-exports guards + errors +
-// problem-details + logging.
-import { badRequest, createLogger, sqlCount, throwIfNull } from "@adrianhall/cloudflare-toolkit";
+// Framework-agnostic core — safe in a Worker, Node, or browser. Re-exports guards + logging
+// (plus typed Access config helpers).
+import { createLogger, sqlCount, throwIfNull } from "@adrianhall/cloudflare-toolkit";
 
-// Same four areas, importable directly by subpath if you prefer narrower imports.
+// Same core areas, importable directly by subpath if you prefer narrower imports.
 import { sqlCount } from "@adrianhall/cloudflare-toolkit/guards";
-import { notFound } from "@adrianhall/cloudflare-toolkit/errors";
-import { problemDetails } from "@adrianhall/cloudflare-toolkit/problem-details";
 import { createLogger } from "@adrianhall/cloudflare-toolkit/logging";
 
 // Hono middleware — only import in Hono-based Worker code. Requires the `hono` peer dependency.
@@ -125,8 +121,7 @@ throwIfNull(row, `User ${id} not found in a context where it must exist`);
 row.email; // narrowed — no longer `T | null`
 ```
 
-Throws `NullError` (`/errors`) — a `ProblemDetailsError` shaped like `internalServerError()` —
-when `value` is `null`/`undefined`.
+Throws `NullError` when `value` is `null`/`undefined`.
 
 ### `valueOrDefault(value, defaultValue)`
 
@@ -162,73 +157,17 @@ Throws `NullError` if `row` is `null`/`undefined` (D1 `.first()` returned no row
 `InvalidShapeError` if `row` is non-null but not an object, or `countProperty` is missing/not a
 number.
 
-## HTTP Errors (`/errors`)
-
-One generator per supported status code. Every generator has the signature
-`(input?: { detail?, type?, instance?, extensions? }) => ProblemDetailsError` and can be thrown
-from a plain function, a Durable Object method, or a Hono handler identically — pairing one with
-`problemDetailsErrorHandler` (`/hono`) is what turns the throw into an HTTP response.
-
-| Generator                      | Status |
-| ------------------------------ | ------ |
-| `badRequest(input?)`           | 400    |
-| `unauthorized(input?)`         | 401    |
-| `forbidden(input?)`            | 403    |
-| `notFound(input?)`             | 404    |
-| `methodNotAllowed(input?)`     | 405    |
-| `gone(input?)`                 | 410    |
-| `contentTooLarge(input?)`      | 413    |
-| `unsupportedMediaType(input?)` | 415    |
-| `unprocessableContent(input?)` | 422    |
-| `internalServerError(input?)`  | 500    |
-| `notImplemented(input?)`       | 501    |
-| `serviceUnavailable(input?)`   | 503    |
-
-```ts
-import { Hono } from "hono";
-import { notFound, unprocessableContent } from "@adrianhall/cloudflare-toolkit/errors";
-import { problemDetailsErrorHandler } from "@adrianhall/cloudflare-toolkit/hono";
-
-const app = new Hono();
-app.onError(problemDetailsErrorHandler());
-
-app.get("/orders/:id", async (c) => {
-  const order = await findOrder(c.req.param("id"));
-  if (!order) {
-    throw notFound({ detail: `Order ${c.req.param("id")} does not exist` });
-  }
-  return c.json(order);
-});
-
-app.post("/orders", async (c) => {
-  const body = await c.req.json();
-  if (!body.sku) {
-    throw unprocessableContent({ detail: "sku is required" });
-  }
-  // ...
-});
-```
-
-Errors that are not a `ProblemDetailsError` or Hono `HTTPException` (including ones converted via
-`mapError`) are logged at `error` level as `unhandled_request_error` (path, method, name, message,
-stack, cause) before the generic `500` is returned — via `options.logger`, else the request's
-`LOGGER` from `cloudflareLogger()`. `ProblemDetailsError`s are never logged, and `includeStack`
-governs only the client response, never the log.
-
-`429 Too Many Requests` is deliberately not included (a platform/rate-limiting concern, not this
-toolkit's). `304 Not Modified`, `409 Conflict`, and `412 Precondition Failed` are also not
-included in v1 — their useful shape is a future Data Access Patterns concern.
-
 ### `NullError` / `InvalidShapeError`
 
-Specialized `internalServerError()`-shaped `ProblemDetailsError` subclasses thrown internally by
-`/guards`' `throwIfNull`/`sqlCount`. You rarely construct these directly — they exist so guard
-failures have a single, greppable call site — but because both remain `ProblemDetailsError`
-instances, `problemDetailsErrorHandler` (`/hono`) handles them uniformly with every other thrown
-error, with no special-casing required.
+Plain `Error` subclasses exported from `@adrianhall/cloudflare-toolkit/guards` (and re-exported
+from the root entry point) and thrown internally by `throwIfNull`/`sqlCount`. You rarely construct
+these directly — they exist so guard failures have distinct, greppable error types — and because
+they are plain `Error` subclasses rather than HTTP error types, your app's `app.onError()` handler
+(such as [`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) or a custom
+error handler) treats them as unexpected `500` errors.
 
 ```ts
-import { InvalidShapeError, NullError } from "@adrianhall/cloudflare-toolkit/errors";
+import { InvalidShapeError, NullError } from "@adrianhall/cloudflare-toolkit/guards";
 
 try {
   doSomethingRisky();
@@ -239,71 +178,6 @@ try {
   throw err;
 }
 ```
-
-## Problem Details (`/problem-details`)
-
-The core RFC 9457 Problem Details primitives. **Hono-free by design** — nothing under this
-subpath imports `hono`, so it's safe from any runtime. It's a vendored port of
-[`adrianhall/hono-problem-details`](https://github.com/adrianhall/hono-problem-details) (itself a
-fork of the MIT-licensed `paveg/hono-problem-details`) — see `THIRD-PARTY-NOTICES.md` for the
-required upstream license attribution. The Hono-wired handler
-(`problemDetailsErrorHandler`) is re-exported separately from `/hono` since it needs Hono's
-`Context`/`ErrorHandler` types.
-
-### `problemDetails(input)` / `ProblemDetailsError`
-
-Use directly when you want a custom status/type not covered by an `/errors` generator.
-
-```ts
-import { problemDetails } from "@adrianhall/cloudflare-toolkit/problem-details";
-
-throw problemDetails({
-  status: 409,
-  type: "https://api.example.com/problems/order-conflict",
-  title: "Order Conflict",
-  detail: `Order ${orderId} already exists`
-});
-```
-
-Missing `type` defaults to `"about:blank"`; missing `title` is derived from `status` via
-`statusToPhrase`. `ProblemDetailsError#getResponse()` builds a standalone
-`application/problem+json` `Response` without any Hono handler — useful outside a Hono app (e.g.
-a Durable Object's own `fetch`).
-
-### `statusToPhrase(status)` / `statusToSlug(status)`
-
-```ts
-import { statusToPhrase, statusToSlug } from "@adrianhall/cloudflare-toolkit/problem-details";
-
-statusToPhrase(404); // "Not Found"
-statusToSlug(404); // "not-found" — handy for building a `type` URI from a status code
-```
-
-### `createProblemTypeRegistry(definitions)`
-
-Use when an app has a fixed catalog of named problem types it wants type-safe creation for,
-rather than constructing ad-hoc `problemDetails()` calls at every throw site.
-
-```ts
-import { createProblemTypeRegistry } from "@adrianhall/cloudflare-toolkit/problem-details";
-
-const problems = createProblemTypeRegistry({
-  ORDER_CONFLICT: {
-    type: "https://api.example.com/problems/order-conflict",
-    status: 409,
-    title: "Order Conflict"
-  }
-});
-
-throw problems.create("ORDER_CONFLICT", { detail: "Already exists" });
-problems.types(); // ["ORDER_CONFLICT"]
-```
-
-### `ProblemDetails` / `ProblemDetailsInput` types
-
-Use when authoring a custom error handler (e.g. `mapError` in `problemDetailsErrorHandler`,
-`/hono`) or a `localize` callback that needs to read/patch the standard RFC 9457 fields
-(`type`, `status`, `title`, `detail`, `instance`, `extensions`).
 
 ## Logging (`/logging`)
 
@@ -413,16 +287,15 @@ accept formatting options; `createSilentTransport()` takes none and discards eve
 
 ## Hono Middleware (`/hono`)
 
-Four independently-wired middleware/handlers. There is **no** combined/coordinator middleware —
-wire each one yourself:
+Two independently-wired middleware. There is **no** combined/coordinator middleware — wire each
+one yourself:
 
 ```ts
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import {
   cloudflareAccess,
   cloudflareLogger,
-  problemDetailsErrorHandler,
-  notFoundHandler,
   type CloudflareToolkitVariables
 } from "@adrianhall/cloudflare-toolkit/hono";
 
@@ -440,8 +313,13 @@ app.use(
   })
 );
 
-app.onError(problemDetailsErrorHandler());
-app.notFound(notFoundHandler());
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    return err.getResponse();
+  }
+  c.get("LOGGER")?.error("Unhandled request error", { err });
+  return c.text("Internal Server Error", 500);
+});
 
 app.get("/api/me", (c) => {
   c.get("LOGGER").info("handling /api/me");
@@ -461,6 +339,10 @@ Validates a Cloudflare Access JWT (from the `CF_Authorization` cookie or the
 `Cf-Access-Jwt-Assertion` header) and sets `AuthVariables` (`Cloudflare_Access_Identity`) on the
 Hono context. The identity contains `email`, `sub`, and `source`; `source` is `"header"` when the
 header is selected and `"cookie"` otherwise. The header takes precedence when both are present.
+
+On a missing or invalid token, `cloudflareAccess` throws Hono's `HTTPException(401)` (with
+`"Authentication required"` or `"Invalid or expired token"`) so your app's `app.onError()` handler
+catches and formats authentication failures consistently.
 
 - `policies?: PathPolicy[]` — `{ pattern: RegExp, authenticate: boolean, redirect?: boolean,
 audience?: string }`, evaluated in order, first match wins.
@@ -544,35 +426,23 @@ Worker binding (`c.env.LOG_LEVEL`) → the `resolveLoggerConfig(env.ENVIRONMENT,
 case-insensitive) and lets operators change verbosity via config alone; a value that is set but
 unrecognized is ignored with a `console.warn` and the environment default is used instead.
 
-### `problemDetailsErrorHandler(options?)`
+### HTTP error responses and RFC 9457 (`hono-problem-details`)
 
-An `app.onError` handler that converts `ProblemDetailsError`, Hono `HTTPException`, and any other
-unhandled exception into an RFC 9457 `application/problem+json` response.
-
-```ts
-app.onError(
-  problemDetailsErrorHandler({
-    typePrefix: "https://api.example.com/problems", // appends a status-derived slug
-    autoInstance: true, // populate `instance` from c.req.path when not set explicitly
-    includeStack: false // MUST stay false outside local development — see below
-  })
-);
-```
-
-`includeStack` defaults to `false` and is security-sensitive: never set it `true` in a deployed
-Worker — the stack is emitted as a top-level `stack` extension member, not folded into `detail`,
-but it's still real internal detail you don't want in production responses.
-
-### `notFoundHandler(options?)`
-
-An `app.notFound` handler producing the same RFC 9457 `404` shape that throwing `notFound()`
-(`/errors`) through `problemDetailsErrorHandler` would — without requiring a request to actually
-throw. `app.notFound()` and `app.onError()` are independent Hono hooks; wiring both is normal and
-does **not** double-wrap a 404 response.
+For expected HTTP errors, throw Hono's built-in `HTTPException` (`hono/http-exception`). When your
+app wants RFC 9457 `application/problem+json` error responses, install
+[`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) directly and register
+its error handler alongside its `notFound` recipe for unmatched routes:
 
 ```ts
-app.notFound(notFoundHandler({ typePrefix: "https://api.example.com/problems" }));
+import { problemDetails, problemDetailsHandler } from "hono-problem-details";
+
+app.onError(problemDetailsHandler());
+app.notFound(() => problemDetails({ status: 404 }).getResponse());
 ```
+
+`problemDetailsHandler()` formats thrown `HTTPException` instances — including the `401` errors
+thrown by `cloudflareAccess()` — and treats plain `Error` subclasses such as `NullError` and
+`InvalidShapeError` as unexpected `500` responses.
 
 ### `AuthVariables` / `LoggerVariables` / `CloudflareToolkitVariables`
 
@@ -641,8 +511,9 @@ keep in sync.
 never reaches the Worker, matching deployed Cloudflare Access, which protects a path regardless
 of request type. An HTML navigation gets the login form; every other unauthenticated request (an
 RSC/`fetch`-shaped request, a POST, an `OPTIONS` preflight, or any `redirect: false` route) gets
-a `401` RFC 9457 `application/problem+json` response — the same shape `cloudflareAccess` returns
-in the Worker — since there is no browser to hand a form to.
+a `401` RFC 9457 `application/problem+json` response directly — independently of your Worker's
+error handler, since the plugin runs in Node outside Hono — because there is no browser to hand a
+form to.
 
 **The plugin has no `defaultAction` equivalent: a path matching no policy is protected**
 (including every path when `policies` is omitted). So a broad `authenticate: true` pattern also
@@ -901,16 +772,6 @@ app.use(cloudflareAccess({ enableDevTokens: true }));
 app.use(cloudflareAccess({ enableDevTokens: import.meta.env.DEV }));
 ```
 
-### Do not set `includeStack: true` outside local development
-
-```ts
-// BAD — leaks internal stack traces in production error responses
-app.onError(problemDetailsErrorHandler({ includeStack: true }));
-
-// GOOD — the default. Only flip it on behind the same DEV-only gate as enableDevTokens.
-app.onError(problemDetailsErrorHandler({ includeStack: import.meta.env.DEV }));
-```
-
 ### Do not construct a new logger per request
 
 ```ts
@@ -939,26 +800,6 @@ export default defineConfig({
 export default defineConfig({
   plugins: [cloudflareAccessPlugin({ policies }), cloudflare()]
 });
-```
-
-### Do not duplicate `problemDetails()` construction instead of using an `/errors` generator
-
-```ts
-// BAD — reinvents a generator that already exists
-throw problemDetails({ status: 404, title: "Not Found", detail: "..." });
-
-// GOOD — use the matching generator; title/type default correctly and the intent is clearer
-throw notFound({ detail: "..." });
-```
-
-### Do not assume `app.notFound()` needs `app.onError()` to also fire
-
-```ts
-// This is NOT a bug — app.notFound() and app.onError() are independent Hono hooks.
-app.notFound(notFoundHandler());
-app.onError(problemDetailsErrorHandler());
-// A request that falls through to notFoundHandler() never re-enters onError; it does not
-// "double wrap" the response.
 ```
 
 ## Out of scope
