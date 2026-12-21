@@ -1,5 +1,7 @@
 # Cloudflare Toolkit - a set of libraries and skills for developing Cloudflare apps
 
+> Historical proposal. See [the engineering specification](./SPECv2.md) for the current API and architecture; the error helpers proposed below are no longer shipped.
+
 When developing Cloudflare apps, we use the following commonly:
 
 - Cloudflare Workers

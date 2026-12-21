@@ -48,36 +48,48 @@ export default app;
 
 This code is your basic "worker" pattern for an API. You can request `/api/me` in your browser or a tool like [Insomnia] or [Postman] and see the JSON block. We'll augment this code during this short tutorial.
 
-## Add RFC 9457 error handling
+## Handle HTTP errors
 
-When something goes wrong, you want to report that back to the user. [RFC 9457] is the standard mechanism for reporting errors to clients with problem details. You can quickly add [error handling](/guides/error-handling.md) to your app:
+Use Hono's built-in [`HTTPException`](https://hono.dev/docs/api/exception) for expected HTTP errors. Hono handles it by default; use `app.onError()` if you want to customize error handling:
 
-```ts{2-3,11-12,19}
+```ts{2,10-15,21-23}
 import { Hono } from "hono";
-import { badRequest } from "@adrianhall/cloudflare-toolkit";
-import { problemDetailsErrorHandler, notFoundHandler } from "@adrianhall/cloudflare-toolkit/hono";
+import { HTTPException } from "hono/http-exception";
 
-interface AppVariables  {
+interface AppVariables {
   // Custom variables go here
 }
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-app.onError(problemDetailsErrorHandler());
-app.notFound(notFoundHandler());
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    return err.getResponse();
+  }
+  return c.text("Internal Server Error", 500);
+});
 
 app.get("/api/me", (c) => {
   return c.json({ email: "not-known" });
 });
 
-app.get("/api/error", (c) => {
-  throw badRequest({ detail: "This is a custom error" });
+app.get("/api/error", () => {
+  throw new HTTPException(400, { message: "This is a custom error" });
 });
 
 export default app;
 ```
 
-Now use your browser to go to a missing API and you will see an RFC 9457 compliant 404 response. Go to `/api/error` and you will free an RFC 9457 compliant 400 response with some details. We have generators for all the common HTTP error codes and allow you to generate your own for codes not already covered.
+If you want [RFC 9457] Problem Details (`application/problem+json`) responses, install [`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) and use its handler instead of the `app.onError()` callback above. Register `app.notFound()` separately if unmatched routes should also return Problem Details:
+
+```ts
+import { problemDetails, problemDetailsHandler } from "hono-problem-details";
+
+app.onError(problemDetailsHandler());
+app.notFound(() => problemDetails({ status: 404 }).getResponse());
+```
+
+The error handler formats thrown `HTTPException` instances, including the `401` errors thrown by `cloudflareAccess()` below.
 
 ## Add structured logging
 
@@ -85,13 +97,11 @@ Cloudflare Workers includes a mechanism for [recording structured logging]. Clou
 
 Let's augment the example with logging:
 
-```ts{4,16,21,26}
+```ts{3-6,8,14,20,25,29-30}
 import { Hono } from "hono";
-import { badRequest } from "@adrianhall/cloudflare-toolkit";
+import { HTTPException } from "hono/http-exception";
 import {
   cloudflareLogger,
-  problemDetailsErrorHandler,
-  notFoundHandler,
   type CloudflareToolkitVariables
 } from "@adrianhall/cloudflare-toolkit/hono";
 
@@ -102,8 +112,14 @@ interface AppVariables extends CloudflareToolkitVariables {
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 app.use(cloudflareLogger());
-app.onError(problemDetailsErrorHandler());
-app.notFound(notFoundHandler());
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    return err.getResponse();
+  }
+  c.var.LOGGER?.error("Unhandled request error", { err });
+  return c.text("Internal Server Error", 500);
+});
 
 app.get("/api/me", (c) => {
   c.var.LOGGER.info("Received /api/me request");
@@ -112,7 +128,7 @@ app.get("/api/me", (c) => {
 
 app.get("/api/error", (c) => {
   c.var.LOGGER.warn("Received /api/error request", { url: c.req.url });
-  throw badRequest({ detail: "This is a custom error" });
+  throw new HTTPException(400, { message: "This is a custom error" });
 });
 
 export default app;
@@ -124,7 +140,7 @@ The `CloudflareToolkitVariables` contains the variable definitions for the Cloud
 
 Enterprise apps need authentication. [Cloudflare Access] is a great way to provide a common authentication layer for all your apps. However, it's not included in [Miniflare], so you have to emulate it. Our [middleware and vite plugin](/guides/authentication.md) allow you to use Cloudflare Access in production, but simulate it in local development.
 
-In production, `cloudflareAccess` verifies each request's JWT against your team's public keys, so it need your Cloudflare Access team domain. Add it to the `vars` block in `wrangler.jsonc` alongside `ENVIRONMENT` (the vite plugin emulates Access locally, so this isn't needed while developing):
+In production, `cloudflareAccess` verifies each request's JWT against your team's public keys, so it needs your Cloudflare Access team domain. Add it to the `vars` block in `wrangler.jsonc` alongside `ENVIRONMENT` (the vite plugin emulates Access locally, so this isn't needed while developing):
 
 ```json
 "vars": {
@@ -171,14 +187,12 @@ export default defineConfig({
 
 Finally, in your app, you need to add the `cloudflareAccess` middleware:
 
-```ts{4,10,19,25}
+```ts{4,8,17,28-30}
 import { Hono } from "hono";
-import { badRequest } from "@adrianhall/cloudflare-toolkit";
+import { HTTPException } from "hono/http-exception";
 import {
   cloudflareAccess,
   cloudflareLogger,
-  problemDetailsErrorHandler,
-  notFoundHandler,
   type CloudflareToolkitVariables
 } from "@adrianhall/cloudflare-toolkit/hono";
 import { authPolicies } from "./auth-policies";
@@ -191,8 +205,14 @@ const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
 app.use(cloudflareLogger());
 app.use(cloudflareAccess({ policies: authPolicies, enableDevTokens: import.meta.env.DEV }));
-app.onError(problemDetailsErrorHandler());
-app.notFound(notFoundHandler());
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) {
+    return err.getResponse();
+  }
+  c.var.LOGGER?.error("Unhandled request error", { err });
+  return c.text("Internal Server Error", 500);
+});
 
 app.get("/api/me", (c) => {
   const identity = c.get("Cloudflare_Access_Identity");
@@ -202,7 +222,7 @@ app.get("/api/me", (c) => {
 
 app.get("/api/error", (c) => {
   c.var.LOGGER.warn("Received /api/error request", { url: c.req.url });
-  throw badRequest({ detail: "This is a custom error" });
+  throw new HTTPException(400, { message: "This is a custom error" });
 });
 
 export default app;
@@ -234,11 +254,11 @@ Whenever you add or change a binding within `wrangler.jsonc`, you must re-genera
 
 Review our in-depth guides on each function area:
 
-- [Error handling](./guides/error-handling.md)
 - [Logging](./guides/logging.md)
 - [Authentication & Authorization](./guides/authentication.md)
 - [Command line tools](./guides/cli.md)
 - [Testing](./guides/testing.md)
+- [Utilities](./guides/utilities.md)
 
 <!-- Links -->
 
