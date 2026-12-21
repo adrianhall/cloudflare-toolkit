@@ -387,7 +387,8 @@ audience?: string }`, evaluated in order, first match wins.
   ```
 
   Enabling it without an explicit `devSecret` logs a one-time warning that the public
-  `DEFAULT_DEV_SECRET` (`/testing`) is in use — safe only on localhost.
+  development secret is in use — safe only on localhost. `/testing`'s `signDevJwt()` uses
+  the same default internally; the secret itself is not exported.
 
 - `logger?: Logger` — a `/logging` `Logger` for debug/info/warn/error diagnostics. Defaults to a
   silent logger.
