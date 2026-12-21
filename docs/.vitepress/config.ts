@@ -89,7 +89,6 @@ export default defineConfig({
           { text: "Overview", link: "/guides/" },
           { text: "Authentication", link: "/guides/authentication" },
           { text: "Logging", link: "/guides/logging" },
-          { text: "Error Handling", link: "/guides/error-handling" },
           { text: "Testing", link: "/guides/testing" },
           { text: "Deployment CLIs", link: "/guides/cli" }
         ]

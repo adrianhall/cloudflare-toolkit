@@ -18,7 +18,6 @@ To remedy these problems, we propose a "cloudflare-toolkit".
 
 - npm installable as `npm install @adrianhall/cloudflare-toolkit`
 - generated via CI/CD to ensure the "Approved Scripts" problem doesn't happen
-- vendored functionality where necessary
 - MIT licensed (see §3)
 
 ## 2. Technical Stack
@@ -58,9 +57,8 @@ actually imports.
 Only CLI bins (not import subpaths — §5.7) pull in these CLI dependencies; nothing under
 `package.json#exports` depends on them, so tree-shaking a consumer's own bundle never pays for the CLI's
 dependencies. The any-runtime root's Access config helper is type-only configuration plus an
-identity function and does not import `cf`. The vendored `hono-problem-details` primitives (§5.4)
-are pure TypeScript with no dependencies of their own, and everything else (`guards`, `errors`,
-the `logging` core) is self-contained.
+identity function and does not import `cf`. Everything else (`guards` and the `logging` core) is
+self-contained.
 
 ### 2.3 DevDependencies (build, lint, test tooling)
 
@@ -122,11 +120,10 @@ collision, not a theoretical one.
 ## 3. Package Identity & Distribution
 
 - **License: MIT.** A `LICENSE` file at the repo root, `"license": "MIT"` in `package.json`, and
-  `LICENSE` included in the published `files` array. All four source repos are already MIT
-  (`cloudflare-auth`, `cloudflare-logger`, `cloudflare-scripts`, and `hono-problem-details` —
-  itself a fork of the MIT-licensed `paveg/hono-problem-details`), and the runtime dependencies
-  added in §2.2 (`jose`, `commander`) are MIT too — nothing ported or vendored into this repo
-  needs a relicensing or compatibility review.
+  `LICENSE` included in the published `files` array. The ported source repos are already MIT
+  (`cloudflare-auth`, `cloudflare-logger`, `cloudflare-scripts`), and the runtime dependencies
+  added in §2.2 (`jose`, `commander`, `chalk`, `cross-spawn`, `dotenv`) are MIT too — nothing
+  ported into this repo needs a relicensing or compatibility review.
 - Distributed via CI/CD to the public npm registry when a maintainer pushes an annotated canonical
   `vX.Y.Z` tag at an explicit release PR's merge commit. The tag-triggered workflow validates strict
   stable semver, package/lockfile version agreement, and containment in `main`, then uses **npm
@@ -148,8 +145,7 @@ collision, not a theoretical one.
   dedicated build job (`tsdown`, §2.3) immediately before every publish.
 - Module format: **ESM-only** (`"type": "module"`, no CJS build). Every consumer of this toolkit
   is a Vite/Wrangler/Vitest project, all ESM-first, so there's no need to carry a dual ESM/CJS
-  build forward — including for the vendored `hono-problem-details` code (§5.4), which ships dual
-  ESM/CJS upstream but drops the CJS half in the port.
+  build forward.
 - Package manager: npm.
 - Node/npm/TypeScript versions: per §2.
 
@@ -157,11 +153,11 @@ collision, not a theoretical one.
 
 - **Data Access Patterns** (repositories, RBAC, valibot-validated CRUDL, HATEOAS) — a distinct, larger future effort; not designed here.
 - **WebSocket Durable Object patterns** — same reasoning; tracked as future work.
-- **Full RFC 9110 conditional-request handling** (computing ETags from resource state, parsing `If-Match`/`If-None-Match`, cache-revalidation semantics, and the `notModified()`/`conflict()`/`preconditionFailed()` error generators that would pair with it) — this overlaps with Data Access Patterns above. Rather than ship a placeholder shape now and guess wrong, v1 ships no 304/409/412-specific generators at all (§5.3); the real design work happens once Data Access Patterns actually needs it, informed by what that work learns.
+- **HTTP error generation and RFC 9457 Problem Details handlers** — removed in [#214](https://github.com/adrianhall/cloudflare-toolkit/issues/214)/[#215](https://github.com/adrianhall/cloudflare-toolkit/issues/215) (§5.3–§5.4). Consumers throw Hono's built-in `HTTPException` directly and install [`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) directly when they want RFC 9457 responses.
 - **Modifying, deprecating, or archiving `cloudflare-auth`, `cloudflare-logger`, `cloudflare-scripts`, or `hono-problem-details`** — see §10. Source is read from those repos to port functionality into this one; nothing is written back to them.
-- **Documenting a migration path** from the four source repos to this toolkit (e.g. an old-import → new-import mapping table, or a `docs/MIGRATION.md`). This is a **deliberate** omission, not an oversight — the toolkit ships fresh, and mapping any existing consumer's imports is left to whoever undertakes that migration later, using this spec and the source repos directly.
+- **Documenting a migration path** from the source repos to this toolkit (e.g. an old-import → new-import mapping table, or a `docs/MIGRATION.md`). This is a **deliberate** omission, not an oversight — the toolkit ships fresh, and mapping any existing consumer's imports is left to whoever undertakes that migration later, using this spec and the source repos directly.
 - **React support.** `cloudflare-logger/react` is not carried over.
-- **Replacing Hono's own `HTTPException`.** The toolkit interoperates with it rather than replacing it.
+- **Replacing Hono's own `HTTPException`.** The toolkit throws `HTTPException` directly from `cloudflareAccess` rather than wrapping or replacing it.
 
 ## 5. Toolkit Contents
 
@@ -174,16 +170,14 @@ The toolkit consists of four parts:
 
 ### 5.1 Subpath & Export Summary
 
-| Subpath                                          | Exports                                                                                                                                                                                                                     | Notes                                                                                                                                                                                                                                                                |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@adrianhall/cloudflare-toolkit` (root)          | Re-exports of `guards`, `errors`, `problem-details`, `logging`; `defineAccessConfig`; `AccessConfig`/`AccessPolicy`/`AccessApplication`/`AccessRule` types                                                                  | Framework-agnostic — safe to import from any runtime (Worker, Node, browser). The Access helper is an identity function and does not import the Node-only CLI or `cf`. Does **not** re-export anything from `hono`, `vite`, or `testing`                             |
-| `@adrianhall/cloudflare-toolkit/guards`          | `throwIfNull`, `valueOrDefault`, `sqlCount`                                                                                                                                                                                 | No `hono` dependency. Depends only on `errors` (for `NullError`/`InvalidShapeError`) — never the reverse                                                                                                                                                             |
-| `@adrianhall/cloudflare-toolkit/errors`          | HTTP error generators (§5.3), `NullError`, `InvalidShapeError`, `HttpErrorInput` type                                                                                                                                       | Depends only on `problem-details`                                                                                                                                                                                                                                    |
-| `@adrianhall/cloudflare-toolkit/problem-details` | `ProblemDetailsError`, `problemDetails()`, `statusToPhrase`, `statusToSlug`, `createProblemTypeRegistry`, `ProblemDetails`/`ProblemDetailsInput` types, `ProblemTypeDefinition`/`ProblemTypeRegistry`/`CreateOptions` types | Hono-free by design — see §5.4                                                                                                                                                                                                                                       |
-| `@adrianhall/cloudflare-toolkit/hono`            | `cloudflareAccess`, `cloudflareLogger`, `problemDetailsErrorHandler`, `notFoundHandler`, `AuthVariables`, `CloudflareAccessIdentity`, `LoggerVariables`, `CloudflareToolkitVariables`, `PathPolicy` type                    | Requires `hono` as a peer dependency — see §5.5. `problemDetailsErrorHandler` is a **direct re-export** of the vendored handler (§5.4), not a toolkit-authored wrapper. No combined/coordinator middleware is exported — all four middleware are wired independently |
-| `@adrianhall/cloudflare-toolkit/vite`            | `cloudflareAccessPlugin`, `PathPolicy`/`DevLoginUser` types                                                                                                                                                                 | Requires `vite` as a peer dependency. Node-only; never imported from Worker code — see §5.6                                                                                                                                                                          |
-| `@adrianhall/cloudflare-toolkit/logging`         | `createLogger`, `resolveLoggerConfig`, transports, logging types                                                                                                                                                            | The framework-agnostic logger core that `cloudflareLogger` (hono subpath) wraps                                                                                                                                                                                      |
-| `@adrianhall/cloudflare-toolkit/testing`         | Dev-JWT signing + cookie helpers for Vitest/Playwright tests                                                                                                                                                                | For writing tests against `cloudflareAccess`-protected routes without a real Cloudflare Access deployment                                                                                                                                                            |
+| Subpath                                  | Exports                                                                                                                                                 | Notes                                                                                                                                                                                                                                    |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@adrianhall/cloudflare-toolkit` (root)  | Re-exports of `guards` and `logging`; `defineAccessConfig`; `AccessConfig`/`AccessPolicy`/`AccessApplication`/`AccessRule` types                        | Framework-agnostic — safe to import from any runtime (Worker, Node, browser). The Access helper is an identity function and does not import the Node-only CLI or `cf`. Does **not** re-export anything from `hono`, `vite`, or `testing` |
+| `@adrianhall/cloudflare-toolkit/guards`  | `throwIfNull`, `valueOrDefault`, `sqlCount`, `NullError`, `InvalidShapeError`                                                                           | Self-contained and framework-agnostic — no `hono` or other subpath dependencies                                                                                                                                                          |
+| `@adrianhall/cloudflare-toolkit/logging` | `createLogger`, `resolveLoggerConfig`, transports, logging types                                                                                        | The framework-agnostic logger core that `cloudflareLogger` (hono subpath) wraps                                                                                                                                                          |
+| `@adrianhall/cloudflare-toolkit/hono`    | `cloudflareAccess`, `cloudflareLogger`, `AuthVariables`, `CloudflareAccessIdentity`, `LoggerVariables`, `CloudflareToolkitVariables`, `PathPolicy` type | Requires `hono` as a peer dependency — see §5.5. No combined/coordinator middleware is exported — both middleware are wired independently                                                                                                |
+| `@adrianhall/cloudflare-toolkit/vite`    | `cloudflareAccessPlugin`, `readTerraformOutputs`, `requireTerraformOutputs`, `PathPolicy`/`DevLoginUser`/Terraform output option types                  | Requires `vite` as a peer dependency. Node-only; never imported from Worker code — see §5.6                                                                                                                                              |
+| `@adrianhall/cloudflare-toolkit/testing` | Dev-JWT signing + cookie helpers for Vitest/Playwright tests                                                                                            | For writing tests against `cloudflareAccess`-protected routes without a real Cloudflare Access deployment                                                                                                                                |
 
 Separately, the package ships six **CLI bins**, not import subpaths: `cf-access-policy`,
 `cf-inventory`, `generate-wrangler`, `generate-wrangler-types`, `destroy-containers`, and
@@ -208,100 +202,45 @@ Three defensive guards are envisioned:
 
   Literally `value ?? defaultValue`. Exists purely so lint rules can flag _ad hoc_ `??` fallbacks used defensively while allowing this one blessed, individually-tested helper.
 
-These guards are located in `src/lib/guards`, so they can be imported using the following lines:
-
-```ts
-import { sqlCount, throwIfNull, valueOrDefault } from "@adrianhall/cloudflare-toollkit/guards";
-```
-
-The `NullError` and `InvalidShapeError` mentioned above are both specialized versions of the error returned by `internalServerError()` shown in the next section — `NullError` for an unexpectedly `null`/`undefined` value, `InvalidShapeError` for a non-null value that doesn't have the shape it was expected to have. This allows us to avoid catching either as they are logged and returned as an RFC 9457 problem details error using standard Hono error handling.
-
-### 5.3 HTTP Errors
-
-Cloudflare Workers apps are constructed with REST-like APIs. We want to be able to handle the happy-path (that leads to a success status code) while throwing errors for any unhappy-paths. We also want to support RFC 9457 problem detail responses. We have middleware (see below) that handles `ProblemDetailsError` objects and turns them into RFC 9457 problem detail responses. However, we need easy methods to construct problem detail errors.
-
-Each status code in the [HTTP Status Code 300-599](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status) will have a method that can be used to generate an appropriate error:
-
-| Generator                      | Status |
-| ------------------------------ | ------ |
-| `badRequest(input?)`           | 400    |
-| `unauthorized(input?)`         | 401    |
-| `forbidden(input?)`            | 403    |
-| `notFound(input?)`             | 404    |
-| `methodNotAllowed(input?)`     | 405    |
-| `gone(input?)`                 | 410    |
-| `contentTooLarge(input?)`      | 413    |
-| `unsupportedMediaType(input?)` | 415    |
-| `unprocessableContent(input?)` | 422    |
-| `preconditionFailed(input?)`   | 412    |
-| `preconditionRequired(input?)` | 428    |
-| `internalServerError(input?)`  | 500    |
-| `notImplemented(input?)`       | 501    |
-| `serviceUnavailable(input?)`   | 503    |
-
-`429 Too Many Requests` is deliberately **not** included — rate limiting is a Cloudflare Workers platform concern, not this toolkit's.
-
-`304 Not Modified` and `409 Conflict` are also deliberately **not** included in v1. `304` isn't an error at all — an empty body, no problem-details payload — so it doesn't fit the `ProblemDetailsError` generator shape and needs a different mechanism entirely. `409` stays deferred because `api-guidelines` resolves resource conflicts to `422` (`unprocessableContent`) instead of `409`, precisely because this toolkit has no `conflict()` generator. `412 Precondition Failed` and `428 Precondition Required` were previously deferred alongside these two for the same "might need a bespoke conflicting-resource-plus-ETag shape" reasoning, but that reasoning didn't hold once RFC 9110 conditional requests were actually implemented: `HttpErrorInput.extensions` already lets any generator carry arbitrary fields (e.g. `preconditionFailed({ extensions: { currentETag } })`), so no new shape was needed — just the same generator pattern used everywhere else ([issue #186](https://github.com/adrianhall/cloudflare-toolkit/issues/186)).
-
-`contentTooLarge` (413) was added after v1 to support capping request-body reads outside a Hono
-context — specifically the Vite dev-login plugin's `readFormBody` (§5.6), which previously
-buffered its `application/x-www-form-urlencoded` POST body with no size limit
-([CODE-008](https://github.com/adrianhall/cloudflare-toolkit/issues/59)). It follows the exact
-same generator shape as every other entry in this table.
-
-Every generator uniformly has the signature: `(input?: Omit<ProblemDetailsInput, "status">) => ProblemDetailsError`. Each generator sets `status`/`title` and forwards `detail`/`type`/`instance`/`extensions` untouched. These are **not** framework-specific — throwing one inside a plain function, a Durable Object method, or a Hono handler all work identically; only the Hono `onError` hook (`problemDetailsErrorHandler`, §5.5) is what turns the throw into an HTTP response. Because every generator now produces a plain `ProblemDetailsError`, the vendored `problemDetailsErrorHandler` (§5.4) handles all of them without any toolkit-specific wrapper logic — see §5.5.
-
-Error generators live in `src/lib/errors` and can be imported like this:
-
-```ts
-import { forbidden, unprocessableContent } from "@adrianhall/cloudflare-toolkit/errors";
-```
-
-### 5.4 Hono Problem Details
-
-Contains a **vendored port** of [`adrianhall/hono-problem-details`](https://github.com/adrianhall/hono-problem-details)'s RFC 9457 core primitives — itself a fork of the third-party, MIT-licensed [`paveg/hono-problem-details`](https://github.com/paveg/hono-problem-details). It's vendored rather than depended upon because `adrianhall/hono-problem-details` is **not published to npm**, so it cannot be a resolvable `dependency` (or `peerDependency`) of a package that _is_ published: `npm install @adrianhall/cloudflare-toolkit` would fail to resolve a transitive dependency that doesn't exist on the registry.
-
-This subpath is **Hono-free by design**, matching the toolkit's broader rule that anything safe to import from any runtime (Worker, Node, browser) must never pull in `hono` (or `vite`) as a runtime dependency. It exports: `ProblemDetailsError`, `problemDetails()`, `statusToPhrase`, `statusToSlug`, `createProblemTypeRegistry`, and the `ProblemDetails`/`ProblemDetailsInput` types, plus `createProblemTypeRegistry`'s own parameter/return-shape types — `ProblemTypeDefinition`, `ProblemTypeRegistry`, and `CreateOptions` — re-exported from the barrel so they have a linkable TypeDoc page instead of rendering as plain text ([issue #100](https://github.com/adrianhall/cloudflare-toolkit/issues/100)).
-
-The actual Hono-wired handler, `problemDetailsErrorHandler` (§5.5), is re-exported **directly** from `@adrianhall/cloudflare-toolkit/hono` instead of living here, since it needs Hono's `Context`/`ErrorHandler` types and this subpath must not import `hono`. It's a direct re-export, not a toolkit-authored wrapper — see §5.5 for why no wrapper is needed.
-
-Where, in the past, developers would import these types from `@adrianhall/hono-problem-details`, they would now import from `@adrianhall/cloudflare-toolkit/problem-details`.
-
-Porting notes:
-
-- **License attribution is required.** Both the upstream project and its fork are MIT (§3), so there's no legal blocker to vendoring, but the copyright/license notice must still travel with the code (e.g. a `THIRD-PARTY-NOTICES.md`, or a header comment on the vendored files crediting `paveg`/`hono-problem-details`) — vendored code must not read as if it originated in this repo.
-- **Only the core primitives listed above are vendored.** The `zod`/`valibot`/`openapi`/`standard-schema`/`opentelemetry` integrations from `hono-problem-details` are explicitly **not** ported in v1 — an additive change for later if a consumer needs one, not a blocker now.
-- **Preserve the sourcemap fix.** `hono-problem-details` exists specifically because upstream `paveg/hono-problem-details` was missing sourcemap support; verify the vendored build config keeps `sourcemap: true`.
-- Vendoring has no bearing on the standalone `adrianhall/hono-problem-details` repo — see §10.
-
-### 5.5 Hono Middleware
-
-There are four pieces of middleware exported from this subpath. Two are dealing with standard
-error handling, and two deal with Cloudflare specifics. There is deliberately **no** combined/
-coordinator middleware wrapping any of these — each is wired independently by the consumer:
-
-- `problemDetailsErrorHandler` handles all the errors that the code throws from the [HTTP Errors](#53-http-errors) section (and any thrown `HTTPException`), returning them to the user as an RFC 9457 problem-details response with the right HTTP status code. This is the vendored handler itself (§5.4), **re-exported directly** from this subpath — no toolkit-authored wrapper is needed, because §5.3's generators all produce a plain `ProblemDetailsError` uniformly, and the vendored handler already knows how to turn any `ProblemDetailsError` into a response. (An earlier draft of this spec had a toolkit-specific `errorHandler` wrapper here, needed only to special-case the now-removed `notModified()`/`conflict()`/`preconditionFailed()` generators — with those gone, the wrapper served no purpose and has been dropped.)
-- `notFoundHandler` returns a 404 Not Found with a problem details block. This mimics what happens when `notFound()` is thrown. Unlike `problemDetailsErrorHandler`, this one _is_ toolkit-authored — there's no equivalent primitive in the vendored `hono-problem-details` code, since `app.notFound()` is a separate Hono hook from `app.onError()`.
-- `cloudflareLogger` injects a structured logger into the pipeline (backed by `@adrianhall/cloudflare-toolkit/logging`'s core logger, §5.1) that other middleware and APIs can use.
-- `cloudflareAccess` handles Cloudflare Access in the same way as the `cloudflare-auth` implementation of this functionality — path-based policies, a fail-closed local-dev token bypass, cookie- _and_ header-based JWT extraction, and a pluggable logger. This is kept as a bespoke implementation rather than switched to the community [`@hono/cloudflare-access`](https://www.npmjs.com/package/@hono/cloudflare-access) package, which lacks all four of those. JWT signing/verification is provided by [`jose`](https://www.npmjs.com/package/jose) (§2.2). Its `401` responses are RFC 9457 `application/problem+json`, built directly via the shared `problem-details` helpers (not by throwing), so they match `problemDetailsErrorHandler`/`notFoundHandler`'s shape even when a consumer hasn't wired `app.onError(problemDetailsErrorHandler())`.
-
-A developer wires all four independently:
+These guards and their error classes are located in `src/lib/guards`, so they can be imported using:
 
 ```ts
 import {
-  cloudflareAccess,
-  cloudflareLogger,
-  problemDetailsErrorHandler,
-  notFoundHandler
-} from "@adrianhall/cloudflare-toolkit/hono";
+  InvalidShapeError,
+  NullError,
+  sqlCount,
+  throwIfNull,
+  valueOrDefault
+} from "@adrianhall/cloudflare-toolkit/guards";
+```
+
+`NullError` and `InvalidShapeError` are plain `Error` subclasses living in `src/lib/guards/` (`null-error.ts` and `invalid-shape-error.ts`) and re-exported from both `@adrianhall/cloudflare-toolkit/guards` and the root entry point — `NullError` for an unexpectedly `null`/`undefined` value, `InvalidShapeError` for a non-null value that does not have the shape it was expected to have. Keeping both as plain `Error` subclasses keeps `/guards` completely framework-agnostic and ensures a consumer's Hono `app.onError()` handler (such as `hono-problem-details` or a custom error handler) treats guard failures as unexpected `500` errors.
+
+### 5.3 HTTP Errors (Removed)
+
+The `@adrianhall/cloudflare-toolkit/errors` subpath and its HTTP error generators (`badRequest`, `unauthorized`, `forbidden`, `notFound`, etc.) were removed in [#215](https://github.com/adrianhall/cloudflare-toolkit/issues/215). `NullError` and `InvalidShapeError` moved into `/guards` (§5.2) as plain `Error` subclasses. Consumers should throw Hono's built-in `HTTPException` directly, or use [`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) if they want RFC 9457 Problem Details errors.
+
+### 5.4 Hono Problem Details (Removed)
+
+The vendored `@adrianhall/cloudflare-toolkit/problem-details` subpath, `THIRD-PARTY-NOTICES.md`, and the Hono `problemDetailsErrorHandler`/`notFoundHandler` exports were removed in [#215](https://github.com/adrianhall/cloudflare-toolkit/issues/215) now that [`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) is published directly on npm. Consumers who want RFC 9457 responses should install `hono-problem-details` directly and wire `app.onError(problemDetailsHandler())` (plus `app.notFound(...)` for unmatched routes).
+
+### 5.5 Hono Middleware
+
+There are two pieces of middleware exported from this subpath, both dealing with Cloudflare specifics. There is deliberately **no** combined/coordinator middleware wrapping them — each is wired independently by the consumer:
+
+- `cloudflareLogger` injects a structured logger into the pipeline (backed by `@adrianhall/cloudflare-toolkit/logging`'s core logger, §5.1) that other middleware and APIs can use.
+- `cloudflareAccess` handles Cloudflare Access in the same way as the `cloudflare-auth` implementation of this functionality — path-based policies, a fail-closed local-dev token bypass, cookie- _and_ header-based JWT extraction, and a pluggable logger. This is kept as a bespoke implementation rather than switched to the community [`@hono/cloudflare-access`](https://www.npmjs.com/package/@hono/cloudflare-access) package, which lacks all four of those. JWT signing/verification is provided by [`jose`](https://www.npmjs.com/package/jose) (§2.2). Every `401` the middleware raises is thrown as a Hono `HTTPException` (`status: 401`, with `"Authentication required"` or `"Invalid or expired token"`), so the consumer's `app.onError()` handler (for example, `hono-problem-details`) catches and formats authentication errors consistently.
+
+A developer wires both independently alongside their chosen Hono error handling:
+
+```ts
+import { cloudflareAccess, cloudflareLogger } from "@adrianhall/cloudflare-toolkit/hono";
+import { Hono } from "hono";
 
 const app = new Hono<AppContext>();
 
 app.use(cloudflareLogger({/* ... */}));
 app.use(cloudflareAccess({/* ... */}));
-
-app.onError(problemDetailsErrorHandler());
-app.notFound(notFoundHandler());
 ```
 
 #### Hono Bindings Helpers
@@ -484,28 +423,20 @@ src/
     guards/
       index.ts
       guards.ts                # throwIfNull, valueOrDefault, sqlCount
-    errors/
-      index.ts
-      generators.ts            # badRequest, forbidden, notFound, ...
-      null-error.ts
-    problem-details/
-      index.ts                 # barrel
-      error.ts factory.ts status.ts registry.ts types.ts utils.ts
-      # vendored/ported from adrianhall/hono-problem-details (§5.4) — not a dependency.
-      # Retain upstream MIT license attribution.
+      null-error.ts            # NullError (plain Error subclass)
+      invalid-shape-error.ts   # InvalidShapeError (plain Error subclass)
     logging/
       index.ts                 # createLogger, resolveLoggerConfig, transports, types
     hono/
       index.ts
       cloudflare-access.ts      # cloudflareAccess
       logger-middleware.ts      # cloudflareLogger
-      error-handler.ts          # problemDetailsErrorHandler (direct re-export from problem-details)
-      not-found-handler.ts      # notFoundHandler
       types.ts                  # AuthVariables, LoggerVariables, CloudflareToolkitVariables
     vite/
       index.ts
       plugin.ts                 # cloudflareAccessPlugin
       login-page.ts             # dev login form, ported from cloudflare-auth's vite-login-page.ts
+      terraform-outputs.ts      # readTerraformOutputs, requireTerraformOutputs
     auth-internal/
       jwt.ts jwks.ts policy.ts  # shared by hono/cloudflare-access.ts AND vite/plugin.ts —
                                  # must stay both Worker-safe (for hono/) and Node-safe (for vite/)
@@ -520,7 +451,7 @@ src/
     empty-r2-bucket/
     inventory/
 test/
-  node/       # errors, guards, problem-details, logging, vite plugin (mock req/res), CLI
+  node/       # guards, logging, vite plugin (mock req/res), CLI
   workers/    # workerd via @cloudflare/vitest-pool-workers: hono/* middleware
   package/    # built dist/ import/export surface smoke test
 skills/
@@ -562,8 +493,6 @@ through source or this spec to figure out how to use the toolkit:
   - Authentication (`cloudflareAccess` + `cloudflareAccessPlugin` — path policies, the local-dev
     token bypass, and why it's fail-closed by default)
   - Logging (`cloudflareLogger` + the underlying `/logging` core, transports)
-  - Error Handling (the HTTP error generators, `problemDetailsErrorHandler`, `notFoundHandler`,
-    and how RFC 9457 problem details show up in a response)
   - Defensive Guards (why `throwIfNull`/`valueOrDefault`/`sqlCount` exist, tied to the
     100%-coverage philosophy in §7/§8)
   - The six deployment/operations CLIs from §5.7
@@ -585,7 +514,7 @@ site shell and the hand-written guides/getting-started content, with
 [`typedoc`](https://www.npmjs.com/package/typedoc)/`typedoc-plugin-markdown`'s output folded in
 as the API Reference section.
 
-Per §4 (Non-Goals), the docs site does **not** include a migration guide from the four source
+Per §4 (Non-Goals), the docs site does **not** include a migration guide from the source
 repos — that's deliberately out of scope.
 
 ### 6.2 README.md and CHANGELOG.md
@@ -594,7 +523,7 @@ These are repo-root artifacts, not part of the docs site, and were missing from 
 this spec:
 
 - **`README.md`** is the GitHub/npm landing page — kept intentionally short (elevator pitch, install
-  command, a minimal quickstart snippet showing how the four middleware from §5.5 are wired, the
+  command, a minimal quickstart snippet showing how the two middleware from §5.5 are wired, the
   `npx skills add` command, the MIT license, §3) with a prominent link to the documentation
   site (§6.1) for everything else. It is explicitly **not** the place for exhaustive API reference
   or guide-length content — that duplication is exactly what the docs site exists to avoid.
@@ -623,11 +552,11 @@ The toolkit's own repo needs an `AGENTS.md` (distinct from the installable skill
 
 ### 7.2 Test projects (proposed, adjustable in the implementation plan)
 
-| Project        | Runtime                                                                                                          | Covers                                                                                                                                                                                                                                                 |
-| -------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `test/node`    | Plain Node                                                                                                       | `access-config`, `errors/*`, `guards/*`, `problem-details/*`, `logging/*`, `vite/*` (mock `IncomingMessage`/`ServerResponse` objects), and all CLI orchestration/adapters with injected filesystem, process, Terraform, R2, Cloudflare, and `cf` fakes |
-| `test/workers` | `workerd` via [`@cloudflare/vitest-pool-workers`](https://www.npmjs.com/package/@cloudflare/vitest-pool-workers) | `hono/*` (`cloudflareAccess`, `cloudflareLogger`, `problemDetailsErrorHandler`, `notFoundHandler`) — exercises real WebCrypto/JWKS-fetch/`c.env` semantics rather than a Node polyfill of them                                                         |
-| `test/package` | Plain Node                                                                                                       | Imports the **built** `dist/` for every subpath and executes each built CLI's help/version path — catches `package.json#exports`, `bin`, and `tsdown` entry-point misconfiguration before publish                                                      |
+| Project        | Runtime                                                                                                          | Covers                                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test/node`    | Plain Node                                                                                                       | `access-config`, `guards/*`, `logging/*`, `vite/*` (mock `IncomingMessage`/`ServerResponse` objects), and all CLI orchestration/adapters with injected filesystem, process, Terraform, R2, Cloudflare, and `cf` fakes |
+| `test/workers` | `workerd` via [`@cloudflare/vitest-pool-workers`](https://www.npmjs.com/package/@cloudflare/vitest-pool-workers) | `hono/*` (`cloudflareAccess`, `cloudflareLogger`) — exercises real WebCrypto/JWKS-fetch/`c.env` semantics rather than a Node polyfill of them                                                                         |
+| `test/package` | Plain Node                                                                                                       | Imports the **built** `dist/` for every subpath and executes each built CLI's help/version path — catches `package.json#exports`, `bin`, and `tsdown` entry-point misconfiguration before publish                     |
 
 A `browser` project (present in `cloudflare-logger` for its `/react` subpath) is **not** included,
 since nothing in this package's scope runs in a browser. If a future subpath changes that, add the
@@ -649,16 +578,13 @@ When a line/branch is not covered:
 
 ### 7.4 Specific test-worthy risk areas (not exhaustive, flagged because they're easy to get wrong)
 
-- `problemDetailsErrorHandler`/`notFoundHandler` interaction: a request that 404s must **not**
-  double-wrap through both `notFoundHandler` and `problemDetailsErrorHandler`; verify the exact
-  RFC 9457 shape produced by each path independently and that they agree on `type`/`title`
-  conventions (`typePrefix`, `autoInstance`). Both are wired directly by the consumer (§5.5) — via
-  `app.onError()`/`app.notFound()` on a bare `Hono` instance — so this test exercises them exactly
-  as a real app would.
 - `cloudflareAccess`'s `enableDevTokens` fail-closed default: a test asserting that, absent
   `enableDevTokens: true`, an HS256 token signed with `DEFAULT_DEV_SECRET` is **rejected** in a
   simulated production-like context (no `CLOUDFLARE_TEAM_DOMAIN` shortcuts) — this is a security
   invariant, not just a feature test.
+- `cloudflareAccess` error propagation: unauthenticated or invalid requests throw Hono's
+  `HTTPException(401)` so the consumer's `app.onError()` handler catches and formats them
+  consistently.
 - `sqlCount`/`throwIfNull` against the actual shapes D1's `.first()` returns (`null` for no rows,
   `undefined` is not a real D1 return value but must still be guarded since the function's input
   type is `unknown`).
@@ -724,10 +650,6 @@ disagree with each other on a given point.
   configured at all **and** `enableDevTokens` is not `true` — i.e. in the default,
   production-shaped configuration — and stays silent when `enableDevTokens` signals a
   local-development posture. This warning must be preserved (SEC-001).
-- `includeStack` on `problemDetailsErrorHandler` must default to `false`. Since `problemDetailsErrorHandler`
-  is now a **direct re-export** of the vendored handler (§5.4/§5.5) with no toolkit-authored wrapper
-  at all, there is no code path that could silently flip this default — the only place it changes
-  is the option the consumer explicitly passes to the vendored handler itself.
 - CI publishing uses OIDC Trusted Publishing + provenance (§3) specifically to avoid a long-lived
   `NPM_TOKEN` secret sitting in repository/organization settings.
 - The JWT/JWKS/policy internals shared between `cloudflareAccess` (§5.5) and
@@ -738,14 +660,13 @@ disagree with each other on a given point.
 
 ## 10. Reference Material
 
-Source for each of the repositories to be replaced is in [repos/adrianhall](../..):
+The toolkit ports code from these MIT-licensed repositories (§3):
 
 - [`adrianhall/cloudflare-auth`](https://github.com/adrianhall/cloudflare-auth)
 - [`adrianhall/cloudflare-logger`](https://github.com/adrianhall/cloudflare-logger)
 - [`adrianhall/cloudflare-scripts`](https://github.com/adrianhall/cloudflare-scripts)
-- [`adrianhall/hono-problem-details`](https://github.com/adrianhall/hono-problem-details) (fork of [`paveg/hono-problem-details`](https://github.com/paveg/hono-problem-details))
 
-These repositories will **NOT** be touched as part of this work (see also §4). Source material will be copied from the source repositories when building cloudflare-toolkit. All four are already MIT-licensed (§3), so nothing ported or vendored from them needs a license/compatibility review.
+For optional RFC 9457 responses, see the standalone [`hono-problem-details`](https://github.com/paveg/hono-problem-details) project (§5.4).
 
 - [Cloudflare Plugin for Vite](https://developers.cloudflare.com/workers/vite-plugin/)
 - [Cloudflare Vitest Information](https://developers.cloudflare.com/workers/testing/vitest-integration/)
@@ -775,51 +696,15 @@ architecture review should re-evaluate them, not treat them as settled forever. 
 capture: the originating finding ID and issue link, the affected file(s)/line(s), a concise
 statement of the issue, and the explicit reasoning for accepting it as-is.
 
-### 12.1 ARCH-002: Duplicate `safeStringify` implementations (problem-details vs. logging)
+### 12.1 ARCH-002 (Resolved): Duplicate `safeStringify` implementations (problem-details vs. logging)
 
 **Source:** [Issue #61](https://github.com/adrianhall/cloudflare-toolkit/issues/61), severity low,
 `Architecture` label.
 
-**Files:**
-
-- `src/lib/problem-details/utils.ts:92` —
-  `safeStringify(body: unknown): { json: string; fallback: boolean }`
-- `src/lib/logging/internal/safe-json.ts:63` — `safeStringify(value: unknown): string`
-
-**Finding:** Two independent, internal, unexported `safeStringify` implementations exist under the
-same "`JSON.stringify` with a fallback for non-serializable values" umbrella, but with divergent
-contracts:
-
-- `problem-details/utils.ts`'s version wraps a single `JSON.stringify` call and, on **any** thrown
-  error (circular reference, `BigInt`, or otherwise), discards the entire payload and returns a
-  fixed, generic RFC 9457 body (`type` `about:blank`, `status` `500`, `title`
-  `Internal Server Error`) plus a `fallback: true` flag that `buildProblemResponse` uses to force
-  the response status to 500.
-- `logging/internal/safe-json.ts`'s version uses a custom `JSON.stringify` replacer to substitute
-  individual non-serializable _values_ in place (`bigint` → `"<n>n"`, circular references →
-  `"[Circular]"`, `symbol` → `"Symbol(description)"`, `function` → `"[Function name]"`), only
-  falling back to a fixed `"[FormattingError]"` string in the rarer case where `JSON.stringify`
-  still throws despite the replacer (e.g. a throwing getter).
-
-**Why accepted as-is (not unified into one shared implementation):**
-
-1. **Different origin.** `problem-details/utils.ts`'s `safeStringify` is part of the vendored port
-   of `adrianhall/hono-problem-details` (§5.4; see `THIRD-PARTY-NOTICES.md`) — tracked against an
-   upstream source, not toolkit-authored. `logging/internal/safe-json.ts` is toolkit-authored.
-   Merging the two would blur that vendoring boundary and complicate future upstream diffs.
-2. **Genuinely incompatible failure semantics, not just different names.** An HTTP error response
-   needs an all-or-nothing outcome — a partially-serialized `problem+json` body is worse than a
-   generic fallback, and `buildProblemResponse` actively uses the "did we fall back?" flag to force
-   the response status to 500. A structured log record needs best-effort partial serialization —
-   losing an entire log line because one field had a circular reference is worse than replacing
-   just that one field.
-3. **Small, contained, already individually tested.** Both functions are internal, unexported, and
-   covered by dedicated unit tests (`test/node/problem-details/utils.test.ts`,
-   `test/node/logging/internal/safe-json.test.ts`) — the duplication is not spreading or drifting
-   silently.
-
-**Revisit if:** a third consumer needs a `safeStringify` variant, or upstream
-`hono-problem-details` changes its own fallback contract in a way that removes reason (1) above.
+**Resolution:** Eliminated in [#215](https://github.com/adrianhall/cloudflare-toolkit/issues/215)
+when the vendored `src/lib/problem-details/` subpath (including `src/lib/problem-details/utils.ts`)
+was removed. Only `src/lib/logging/internal/safe-json.ts` remains. Section number `§12.1` is
+retained as a tombstone so existing cross-references to `§12.2`–`§12.9` stay stable.
 
 ### 12.2 ARCH-003: Evaluated and rejected `safe-stringify` (npm) as a replacement for `logging/internal/safe-json.ts`
 
@@ -828,8 +713,7 @@ contracts:
 all-seen `Set` produced `"[Circular]"` false positives for shared/diamond references). While
 fixing `CODE-006`, consolidating onto the well-regarded npm package
 [`safe-stringify`](https://www.npmjs.com/package/safe-stringify) (Sindre Sorhus) was evaluated as
-an alternative to a toolkit-authored fix, given its direct relevance to §12.1's
-`safeStringify`-duplication discussion above.
+an alternative to a toolkit-authored fix.
 
 **File:** `src/lib/logging/internal/safe-json.ts:63` — `safeStringify(value: unknown): string`
 
@@ -873,11 +757,6 @@ downloading and running it (via `npm pack`) against this module's actual contrac
    ancestor-tracking logic the dependency was meant to provide. Net effect: an added runtime
    dependency (to a subpath documented as "Any runtime" — browsers included, per `AGENTS.md`'s
    subpath table) while keeping nearly all of the current logic anyway.
-5. **Irrelevant to (and would regress) the other `safeStringify` from §12.1.**
-   `problem-details/utils.ts`'s version is deliberately all-or-nothing (§12.1 point 2): any
-   serialization failure, including a circular reference, must force the generic 500 fallback.
-   Swapping in a library that successfully serializes circular references (with `"[Circular]"`
-   markers) instead of throwing would silently defeat that intentional behavior.
 
 **Revisit if:** the package's maintainer adds a `try`/`catch`-safe mode or a
 `bigint`/`symbol`/`function` replacer hook (their README invites "pull request welcome" for a
@@ -963,7 +842,7 @@ enable when a production signal is detected."
 3. **A heuristic gate would create false confidence, which is worse than no gate.** Shipping
    something that looks like a hard block but can be defeated by an attacker-controlled header
    would misrepresent the actual security guarantee — the same "remediation risk exceeds finding
-   risk" reasoning already applied to ARCH-002/ARCH-003 above (§12.1, §12.2).
+   risk" reasoning described in §12.
 
 **Revisit if:** the Workers runtime ships an unspoofable, deployment-scoped signal (e.g. a binding
 reserved by Cloudflare itself, not settable via consumer code/env) that reliably distinguishes
@@ -1015,7 +894,7 @@ is provided (no throw, no output assertions possible)."_
    — would start seeing unsolicited `console`/structured output on every request, including on
    normal 401s from unauthenticated traffic. That is a legitimate improvement to weigh, but it is a
    deliberate, testable default-behavior change (and would need the stale test above rewritten, per
-   §12.1's "remediation risk vs. finding risk" framing) — a bigger and differently-scoped change
+   §12's "remediation risk vs. finding risk" framing) — a bigger and differently-scoped change
    than this low-severity finding's own recommendation asked for.
 
 **Revisit if:** a future change deliberately decides `cloudflareAccess` should be secure-by-default
@@ -1088,12 +967,13 @@ coverage, dependency externalization) plus a one-line pointer comment on each no
 with the full rationale moved here:
 
 1. **ESM code-splitting cannot be disabled.** tsdown (Rolldown-based, like tsup) enables ESM
-   code-splitting by default. `guards` depends on `errors` (for `NullError`), and `logging`
-   depends on `guards` (for `valueOrDefault`) — splitting extracts that shared code into one
-   common chunk every entry imports from, so a class like `NullError` has exactly one identity
-   across every built entry point. Disabling splitting would silently duplicate these classes per
-   bundle, breaking `instanceof` checks for real consumers. Confirmed empirically after migrating
-   from tsup — see `test/package/index.test.ts`'s cross-entry identity assertions and
+   code-splitting by default. Both the root entry and `/guards` export `NullError` and
+   `InvalidShapeError`, and `logging` depends on `guards` (for `valueOrDefault`) — splitting
+   extracts that shared code into one common chunk every entry imports from, so a class like
+   `NullError` or `InvalidShapeError` has exactly one identity across every built entry point.
+   Disabling splitting would silently duplicate these classes per bundle, breaking `instanceof`
+   checks for real consumers. Confirmed empirically after migrating from tsup — see
+   `test/package/index.test.ts`'s cross-entry identity assertions and
    [#89](https://github.com/adrianhall/cloudflare-toolkit/issues/89).
 2. **`fixedExtension: false`.** tsdown defaults `fixedExtension` to `true` when `platform` is
    `node` (the default), forcing every output file to `.mjs`/`.d.mts` regardless of
@@ -1110,9 +990,9 @@ with the full rationale moved here:
    inject `baseUrl`; confirmed empirically by building against this repo's pinned
    `typescript@^6.0.3` with no `compilerOptions` override at all and no TS5101.
 
-`sourcemap: true` and `deps.onlyBundle: []` are not repeated here — their rationale already lives
-at §5.4 and §12.6 respectively, and `tsdown.config.ts` points at those sections directly instead
-of duplicating them.
+`sourcemap: true` is kept enabled for accurate stack traces across all built bundles, and
+`deps.onlyBundle: []`'s rationale lives at §12.6 — `tsdown.config.ts` points here instead of
+duplicating these details inline.
 
 **Revisit if:** tsdown changes its code-splitting, `fixedExtension`, or dts-generation defaults in
 a future major version — re-verify each numbered point above against the new behavior before

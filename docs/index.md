@@ -18,9 +18,9 @@ hero:
 
 features:
   - title: Logging
-    details: Structured logging in production, pretty logging in a development.  Easily silence logs for testing.
-  - title: Errors
-    details: Throw standard errors, get RFC 9457 compliant problem details responses.
+    details: Structured logging in production, pretty logging in development. Easily silence logs for testing.
   - title: Authentication
     details: Authentication that works across local development, testing, and production with Cloudflare Access.
+  - title: Deployment CLIs
+    details: Automate Wrangler types and config generation, Access policies, account inventory, and safe teardown.
 ---

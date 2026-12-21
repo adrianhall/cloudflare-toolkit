@@ -102,7 +102,7 @@ The `AuthVariables` (and the combined [`CloudflareToolkitVariables`](/reference/
 - `sub` — the JWT `sub` claim, a stable per-user identifier ideal for authorization.
 - `source` — `"header"` for `Cf-Access-Jwt-Assertion` or `"cookie"` for `CF_Authorization`. The header takes precedence when both are present.
 
-Every `401` the middleware returns is itself an RFC 9457 `application/problem+json` response — the same shape `problemDetailsErrorHandler` and `notFoundHandler` produce, so errors stay uniform across your app (see [Error Handling](/guides/error-handling)).
+Every `401` the middleware raises is thrown as a Hono `HTTPException` (`status: 401`, with `"Authentication required"` or `"Invalid or expired token"`), so your application's `app.onError()` handler — for example [`hono-problem-details`](https://www.npmjs.com/package/hono-problem-details) — catches and formats authentication failures consistently across your app.
 
 ### Path policies
 
@@ -172,7 +172,7 @@ Define `authPolicies` in its own module and import it into both configs — that
 
 During `vite dev`, visiting a protected route redirects the browser to a login form the plugin serves at [`loginPath`](/reference/lib/vite/interfaces/CloudflareAccessPluginOptions.md#loginpath) (default `/cdn-cgi/access/login`). Submitting it mints a dev-signed JWT and hands you back to your app, now authenticated. The plugin also serves `/cdn-cgi/access/logout` and `/cdn-cgi/access/get-identity`, mirroring the real Access edge endpoints.
 
-An unauthenticated request to a protected path is always answered by the plugin and never forwarded to your Worker — deployed Cloudflare Access protects a path regardless of request type, so local emulation does too. Only an HTML navigation gets the login form; an RSC/`fetch`-shaped request, a POST, an `OPTIONS` preflight, or any route with `redirect: false` gets a `401` instead, since there is no browser to hand a form to. That `401` is an RFC 9457 `application/problem+json` response, the same shape `cloudflareAccess` returns in the Worker. Without this, framework data requests — React Server Components, for example, which fetch protected route payloads with non-navigation headers — would read a protected payload locally that production would have challenged.
+An unauthenticated request to a protected path is always answered by the plugin and never forwarded to your Worker — deployed Cloudflare Access protects a path regardless of request type, so local emulation does too. Only an HTML navigation gets the login form; an RSC/`fetch`-shaped request, a POST, an `OPTIONS` preflight, or any route with `redirect: false` gets a `401` instead, since there is no browser to hand a form to. Because the plugin runs in Node outside Hono, it emits that `401` directly as an RFC 9457 `application/problem+json` response independently of your Worker's error handler. Without this, framework data requests — React Server Components, for example, which fetch protected route payloads with non-navigation headers — would read a protected payload locally that production would have challenged.
 
 ::: warning A path matching no policy is protected
 Unlike `cloudflareAccess`, the plugin has no `defaultAction` option: a path that matches none of your `policies` (including every path when `policies` is omitted) is treated as protected. A broad `authenticate: true` pattern therefore also gates subresources Vite would otherwise serve — `/favicon.ico`, files copied from `public/`, `/.well-known/…` — and a `401` on a subresource fails silently in the browser, so the symptom is a partially rendered page rather than a login prompt. Vite's own internals (`/@vite`, `/@fs`, `/@id`, `/@react-refresh`, `/node_modules/`, `/__vite`, `/src/`) are always exempt; add an `authenticate: false` policy for any other asset path that must stay reachable unauthenticated.
@@ -266,8 +266,6 @@ more details.
 
 ## See also
 
-- [Error Handling](/guides/error-handling) — the RFC 9457 shape of every `401` this middleware
-  returns.
 - [Logging](/guides/logging) — the [`Logger`](/reference/lib/logging/index.md#logger) you hand to
   `cloudflareAccess` for its diagnostics.
 - [Testing](/guides/testing) — `signDevJwt`, `buildCookieHeader`, and `clearCookieHeader` for

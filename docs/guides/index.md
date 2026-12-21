@@ -20,14 +20,6 @@ Simplify logging from development through production.
 
 <div class="guide-panel">
 
-### [Error Handling](./error-handling)
-
-Built-in RFC 9457 compatible error handling.
-
-</div>
-
-<div class="guide-panel">
-
 ### [Command Line Tools](./cli)
 
 Keep your workspace up to date automatically.

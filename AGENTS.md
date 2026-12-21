@@ -17,23 +17,21 @@ be a deliberate, reasoned decision rather than an oversight.
 ## What this package is
 
 A toolkit of framework-agnostic and Hono/Vite-specific utilities for building Cloudflare Workers
-apps: defensive guards, RFC 9457 HTTP error generators, structured logging, Cloudflare
-Access-aware Hono middleware, a Vite plugin, typed Access configuration, Vitest testing helpers,
-and six deployment/operations CLIs: `cf-access-policy`, `cf-inventory`, `generate-wrangler`,
-`generate-wrangler-types`, `destroy-containers`, and `empty-r2-bucket`. See
-[`README.md`](./README.md) for the consumer-facing quickstart and
-[`docs/specs/SPECv2.md`](./docs/specs/SPECv2.md) §5 for the full contents.
+apps: defensive guards, structured logging, Cloudflare Access-aware Hono middleware, a Vite
+plugin, typed Access configuration, Vitest testing helpers, and six deployment/operations CLIs:
+`cf-access-policy`, `cf-inventory`, `generate-wrangler`, `generate-wrangler-types`,
+`destroy-containers`, and `empty-r2-bucket`. See [`README.md`](./README.md) for the
+consumer-facing quickstart and [`docs/specs/SPECv2.md`](./docs/specs/SPECv2.md) §5 for the full
+contents.
 
-| Subpath                                          | Runtime constraint                                                           |
-| ------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `@adrianhall/cloudflare-toolkit` (root)          | Any runtime — core modules plus `defineAccessConfig` and Access config types |
-| `@adrianhall/cloudflare-toolkit/guards`          | Any runtime                                                                  |
-| `@adrianhall/cloudflare-toolkit/errors`          | Any runtime                                                                  |
-| `@adrianhall/cloudflare-toolkit/problem-details` | Any runtime — Hono-free by design                                            |
-| `@adrianhall/cloudflare-toolkit/logging`         | Any runtime                                                                  |
-| `@adrianhall/cloudflare-toolkit/hono`            | `workerd` (or any Hono runtime) — requires `hono` peer                       |
-| `@adrianhall/cloudflare-toolkit/vite`            | Node only — requires `vite` peer, never imported from Worker code            |
-| `@adrianhall/cloudflare-toolkit/testing`         | Vitest/Playwright test runtime                                               |
+| Subpath                                  | Runtime constraint                                                           |
+| ---------------------------------------- | ---------------------------------------------------------------------------- |
+| `@adrianhall/cloudflare-toolkit` (root)  | Any runtime — core modules plus `defineAccessConfig` and Access config types |
+| `@adrianhall/cloudflare-toolkit/guards`  | Any runtime                                                                  |
+| `@adrianhall/cloudflare-toolkit/logging` | Any runtime                                                                  |
+| `@adrianhall/cloudflare-toolkit/hono`    | `workerd` (or any Hono runtime) — requires `hono` peer                       |
+| `@adrianhall/cloudflare-toolkit/vite`    | Node only — requires `vite` peer, never imported from Worker code            |
+| `@adrianhall/cloudflare-toolkit/testing` | Vitest/Playwright test runtime                                               |
 
 ## Non-negotiable: consult live documentation via MCP
 
@@ -127,7 +125,6 @@ README.md                          # npm/GitHub landing page — short quickstar
 CONTRIBUTING.md                    # ordinary PR + explicit release-PR process; links to RELEASING.md
 RELEASING.md                       # maintainer-facing: how a release is actually cut, one-time
                                     # npm/GitHub setup the pipeline depends on, troubleshooting
-THIRD-PARTY-NOTICES.md             # required MIT attribution for vendored problem-details code (see below)
 .github/
   workflows/
     ci.yml                        # PR checks: types/lint/format/pack + coverage, path-filtered
@@ -139,24 +136,20 @@ src/
   lib/
     access-config.ts               # defineAccessConfig + Access policy/application config types
     guards/
-      index.ts guards.ts           # throwIfNull, valueOrDefault, sqlCount — depends only on errors
-    errors/
-      index.ts generators.ts null-error.ts invalid-shape-error.ts
-                                    # badRequest/forbidden/notFound/... — depends only on problem-details
-    problem-details/
-      index.ts error.ts factory.ts status.ts registry.ts types.ts utils.ts
-                                    # vendored/ported from adrianhall/hono-problem-details (§5.4) — Hono-free
+      index.ts guards.ts null-error.ts invalid-shape-error.ts
+                                    # throwIfNull, valueOrDefault, sqlCount, NullError, InvalidShapeError
+                                    # self-contained, framework-agnostic
     logging/
       index.ts logger.ts resolve.ts serialize.ts levels.ts types.ts
-      internal/                    # console.ts, safe-json.ts, optional-field.ts (not exported from barrel)
+      internal/                    # console.ts, safe-json.ts, sanitize.ts, optional-field.ts
+                                    # (not exported from barrel)
       transports/                  # browser, capture, combine, console, silent, structured
     hono/
-      index.ts cloudflare-access.ts logger-middleware.ts error-handler.ts not-found-handler.ts types.ts
-                                    # requires hono; depends on auth-internal + logging + problem-details
+      index.ts cloudflare-access.ts logger-middleware.ts types.ts
+                                    # requires hono; depends on auth-internal + logging
     vite/
-      index.ts plugin.ts login-page.ts
-                                    # requires vite; Node-only; depends on auth-internal + errors +
-                                    # problem-details
+      index.ts plugin.ts login-page.ts terraform-outputs.ts
+                                    # requires vite; Node-only; depends on auth-internal
     auth-internal/
       jwt.ts jwks.ts policy.ts types.ts
                                     # shared by hono/cloudflare-access.ts AND vite/plugin.ts — Worker-safe
@@ -181,7 +174,7 @@ test/
   tsconfig.json # extends the root tsconfig with include: ["**/*.ts"] — gives eslint.config.js's
                 # parserOptions.projectService a project to resolve test/node + test/workers
                 # files against (root tsconfig.json's own include is src/**/*.ts + scripts/**/*.ts)
-  node/       # plain Node — guards, errors, problem-details, logging, auth-internal, vite (mock req/res), CLI
+  node/       # plain Node — guards, logging, auth-internal, vite (mock req/res), CLI
     scripts/  # targeted tests for scripts/release.ts (fake CommandRunner; not held to the 100% gate)
   workers/    # workerd via @cloudflare/vitest-pool-workers — hono/* middleware
   package/    # plain Node — imports the built dist/ for every subpath, asserts expected exports/types
@@ -198,8 +191,7 @@ docs/                              # VitePress + TypeDoc documentation site (§2
   index.md                         # home page
   getting-started.md               # install + a minimal end-to-end example, linking into guides/
   guides/                          # one guide per functional area (§6.1); index.md is the overview
-    index.md authentication.md logging.md error-handling.md utilities.md cli.md
-    testing.md
+    index.md authentication.md logging.md utilities.md cli.md testing.md
                                     # testing.md's own "Vite + Vitest configuration" section
                                     # intentionally duplicates — not just links to — the Agent
                                     # Skill's own section of the same name; see the architectural
@@ -217,9 +209,6 @@ AGENTS.md                          # this file
 
 ## Architectural rules (do not violate)
 
-- **Dependency direction is one-way: `guards` → `errors` → `problem-details`.** `guards` depends
-  only on `errors` (for `NullError`/`InvalidShapeError`); `errors` depends only on
-  `problem-details`. Never introduce a reverse dependency.
 - **`hono` and `vite` both depend on the shared `auth-internal` module** (JWT/JWKS/policy
   matching) — never duplicate that logic in either subpath. `auth-internal` must stay
   **Worker-safe** (no Node-only APIs) even though `vite/plugin.ts` is Node-only, because
@@ -228,20 +217,14 @@ AGENTS.md                          # this file
   each pulls in a `hono`/`vite`/Node-only runtime dependency and stays import-by-subpath-only. This
   exact set of runtime exports is asserted by `test/package/index.test.ts`; do not add to it
   without updating that test.
-- **No combined/coordinator middleware.** `cloudflareAccess`, `cloudflareLogger`,
-  `problemDetailsErrorHandler`, and `notFoundHandler` are wired independently by the consumer
-  (`docs/specs/SPECv2.md` §5.5). Do not add a bundling helper that wires more than one of them together.
+- **No combined/coordinator middleware.** `cloudflareAccess` and `cloudflareLogger` are wired
+  independently by the consumer (`docs/specs/SPECv2.md` §5.5). Do not add a bundling helper that
+  wires more than one of them together.
 - **`auth-internal` is a single audited unit** (`docs/specs/SPECv2.md` §9): a fix to JWT verification,
   JWKS fetching, or policy matching applied to one of its two consumers
   (`hono/cloudflare-access.ts`, `vite/plugin.ts`) and missed in the other is a security regression,
   not just an inconsistency. Treat any change under `src/lib/auth-internal/` as touching both call
   sites, and review/test both when either one changes.
-- **Vendored code requires attribution.** `src/lib/problem-details/` (core primitives) and
-  `src/lib/hono/error-handler.ts` (the Hono-wired handler) are vendored ports of
-  `adrianhall/hono-problem-details`, not toolkit-authored code — see
-  [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) for the required upstream attribution. When
-  modifying either, keep `THIRD-PARTY-NOTICES.md` in sync and preserve the upstream sourcemap fix
-  (`sourcemap: true`) rather than reverting to the original `paveg/hono-problem-details` behavior.
 - **Use the guards, don't reinvent them.** Prefer `throwIfNull`/`valueOrDefault`/`sqlCount` over an
   inline defensive `??`/`if (!x) throw` in this repo's own source (`docs/specs/SPECv2.md` §8 rule 8) —
   the toolkit should eat its own dog food, and it keeps ad hoc defensive branches centralized and
