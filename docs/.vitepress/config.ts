@@ -14,8 +14,6 @@ const referenceDir = fileURLToPath(new URL("../reference", import.meta.url));
 const REFERENCE_MODULES: ReadonlyArray<{ dir: string; label: string }> = [
   { dir: "index", label: "Root (@adrianhall/cloudflare-toolkit)" },
   { dir: "lib/guards", label: "/guards" },
-  { dir: "lib/errors", label: "/errors" },
-  { dir: "lib/problem-details", label: "/problem-details" },
   { dir: "lib/logging", label: "/logging" },
   { dir: "lib/hono", label: "/hono" },
   { dir: "lib/vite", label: "/vite" },

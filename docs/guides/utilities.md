@@ -17,7 +17,7 @@ throwIfNull(row, `User ${id} not found in a context where it must exist`);
 row.email; // narrowed — no longer `T | null`
 ```
 
-This is the right tool specifically for the **"this should never happen"** case — a D1 query you expect to always return a row given the caller's contract, not a legitimate "not found" the user triggered (that's a [`notFound()`](/reference/index/functions/notFound.md) from the [Error Handling guide](/guides/error-handling) instead).
+This is the right tool specifically for the **"this should never happen"** case — a D1 query you expect to always return a row given the caller's contract, not a legitimate "not found" the user triggered (that's a `notFound()` from the [Error Handling guide](/guides/error-handling) instead).
 
 This method throws [`NullError`](/reference/index/classes/NullError.md) when `value` is `null`/`undefined`.
 
@@ -59,7 +59,7 @@ const total2 = sqlCount(row2, "n");
 - **[`NullError`](/reference/index/classes/NullError.md)** — `row` itself is `null`/`undefined` (D1's `.first()` returned no rows at all).
 - **[`InvalidShapeError`](/reference/index/classes/InvalidShapeError.md)** — `row` is non-null but doesn't have the expected shape: it isn't an object, or `countProperty` on it is missing or not a number.
 
-Both are [`ProblemDetailsError`](/reference/index/classes/ProblemDetailsError.md) subclasses, so our standard [`problemDetailsErrorHandler`](/reference/lib/hono/functions/problemDetailsErrorHandler.md) handles a guard failure exactly like every other thrown error. See the[Error Handling guide](/guides/error-handling) for the full response shape.
+Both are `ProblemDetailsError` subclasses, so our standard `problemDetailsErrorHandler` handles a guard failure exactly like every other thrown error. See the[Error Handling guide](/guides/error-handling) for the full response shape.
 
 ## See also
 

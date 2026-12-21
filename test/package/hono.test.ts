@@ -9,14 +9,6 @@ import * as hono from "@adrianhall/cloudflare-toolkit/hono";
 import { createCaptureTransport } from "@adrianhall/cloudflare-toolkit/logging";
 
 describe("dist hono/index.js — exports", () => {
-  it("exports problemDetailsErrorHandler as a function", () => {
-    expect(typeof hono.problemDetailsErrorHandler).toBe("function");
-  });
-
-  it("exports notFoundHandler as a function", () => {
-    expect(typeof hono.notFoundHandler).toBe("function");
-  });
-
   it("exports cloudflareLogger as a function", () => {
     expect(typeof hono.cloudflareLogger).toBe("function");
   });
@@ -26,42 +18,11 @@ describe("dist hono/index.js — exports", () => {
   });
 
   it("exports exactly the documented runtime symbols", () => {
-    expect(Object.keys(hono).sort()).toStrictEqual(
-      [
-        "problemDetailsErrorHandler",
-        "notFoundHandler",
-        "cloudflareLogger",
-        "cloudflareAccess"
-      ].sort()
-    );
+    expect(Object.keys(hono).sort()).toStrictEqual(["cloudflareLogger", "cloudflareAccess"].sort());
   });
 });
 
 describe("hono smoke test against the built dist/", () => {
-  it("problemDetailsErrorHandler recognizes a plain-hono HTTPException at runtime (proves hono is external in dist/)", async () => {
-    const app = new Hono();
-    app.onError(hono.problemDetailsErrorHandler());
-    app.get("/", () => {
-      // Constructed from the plain `hono/http-exception` import above, not re-exported by this
-      // package — exercising the `instanceof` mismatch that would occur if `hono` were bundled.
-      throw new HTTPException(403, { message: "Forbidden" });
-    });
-    const res = await app.request("/");
-    expect(res.status).toBe(403);
-    const body = (await res.json()) as { title: string; detail: string };
-    expect(body.title).toBe("Forbidden");
-    expect(body.detail).toBe("Forbidden");
-  });
-
-  it("notFoundHandler returns an RFC 9457 404 for an unmatched route", async () => {
-    const app = new Hono();
-    app.notFound(hono.notFoundHandler());
-    const res = await app.request("/does-not-exist");
-    expect(res.status).toBe(404);
-    const body = (await res.json()) as { type: string; status: number; title: string };
-    expect(body).toStrictEqual({ type: "about:blank", status: 404, title: "Not Found" });
-  });
-
   it("cloudflareLogger sets c.get('LOGGER') and downstream handlers can log through it", async () => {
     const capture = createCaptureTransport();
     const app = new Hono();

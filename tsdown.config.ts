@@ -23,8 +23,6 @@ export default defineConfig({
   entry: {
     "index": "src/index.ts",
     "guards/index": "src/lib/guards/index.ts",
-    "errors/index": "src/lib/errors/index.ts",
-    "problem-details/index": "src/lib/problem-details/index.ts",
     "logging/index": "src/lib/logging/index.ts",
     "hono/index": "src/lib/hono/index.ts",
     "vite/index": "src/lib/vite/index.ts",

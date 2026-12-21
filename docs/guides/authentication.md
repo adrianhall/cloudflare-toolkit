@@ -102,7 +102,7 @@ The `AuthVariables` (and the combined [`CloudflareToolkitVariables`](/reference/
 - `sub` — the JWT `sub` claim, a stable per-user identifier ideal for authorization.
 - `source` — `"header"` for `Cf-Access-Jwt-Assertion` or `"cookie"` for `CF_Authorization`. The header takes precedence when both are present.
 
-Every `401` the middleware returns is itself an RFC 9457 `application/problem+json` response — the same shape [`problemDetailsErrorHandler`](/reference/lib/hono/functions/problemDetailsErrorHandler.md) and [`notFoundHandler`](/reference/lib/hono/functions/notFoundHandler.md) produce, so errors stay uniform across your app (see [Error Handling](/guides/error-handling)).
+Every `401` the middleware returns is itself an RFC 9457 `application/problem+json` response — the same shape `problemDetailsErrorHandler` and `notFoundHandler` produce, so errors stay uniform across your app (see [Error Handling](/guides/error-handling)).
 
 ### Path policies
 
